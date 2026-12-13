@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SelectorDwell, type OpcionesDwell } from './dwell';
+import { crearSelector, SelectorAcumulado, SelectorDwell, type OpcionesDwell, type Selector } from './dwell';
 
 const OPCIONES: OpcionesDwell<string> = { tiempoMs: 1000, toleranciaMs: 300, esperaMs: 1000 };
 const PASO = 50;
@@ -8,7 +8,7 @@ const PASO = 50;
 type Tramo = [bajo: string | null, hasta: number];
 
 /** Actualiza cada 50 ms siguiendo los tramos y anota cada selección como "objetivo@ms". */
-function recorrer(s: SelectorDwell<string>, tramos: Tramo[], desde = 0): string[] {
+function recorrer(s: Selector<string>, tramos: Tramo[], desde = 0): string[] {
   const elegidos: string[] = [];
   let t = desde;
   for (const [bajo, hasta] of tramos) {
@@ -179,5 +179,168 @@ describe('SelectorDwell', () => {
     for (let t = 0; t <= 5000; t += PASO) {
       expect(s.actualizar(null, t)).toEqual({ objetivo: null, progreso: 0, elegido: null, bloqueado: false });
     }
+  });
+});
+
+const acumula = (cambios: Partial<OpcionesDwell<string>> = {}) => new SelectorAcumulado<string>({ ...OPCIONES, ...cambios });
+const QUIETO = { objetivo: null, progreso: 0, elegido: null, bloqueado: false };
+
+// En la que acumula, el primer cuadro sobre un objetivo ya suma el paso desde el
+// cuadro anterior: por eso algunas elecciones caen un paso (50 ms) antes que en la clásica.
+describe('SelectorAcumulado', () => {
+  it('A1: mirando A elige a los 1000', () => {
+    expect(recorrer(acumula(), [['A', 2000]])).toEqual(['A@1000']);
+  });
+
+  it('A2: A, un rato B y de vuelta A no pierde lo de A: elige a los 1600 (la clásica, a los 1900)', () => {
+    const tramos: Tramo[] = [['A', 450], ['B', 850], ['A', 3000]];
+    expect(recorrer(acumula(), tramos)).toEqual(['A@1600']);
+    expect(recorrer(nuevo(), tramos)).toEqual(['A@1900']);
+  });
+
+  it('A2: con tiempo 1500, recorrer A, B, A, B, A de a 700 ms no elige: A llega a 1400', () => {
+    const s = acumula({ tiempoMs: 1500 });
+    expect(recorrer(s, [['A', 700], ['B', 1400], ['A', 2100], ['B', 2800], ['A', 3450]])).toEqual([]);
+    const r = s.actualizar('A', 3500);
+    expect(r).toMatchObject({ objetivo: 'A', elegido: null, bloqueado: false });
+    expect(r.progreso).toBeCloseTo(1400 / 1500);
+  });
+
+  it('A2: sin mirada baja todo y nada sube; null 5 s nunca elige', () => {
+    const s = acumula();
+    for (let t = 0; t <= 5000; t += PASO) expect(s.actualizar(null, t)).toEqual(QUIETO);
+    const otro = acumula();
+    recorrer(otro, [['A', 800], [null, 1000]]);
+    expect(otro.actualizar(null, 1050)).toEqual({ objetivo: 'A', progreso: 0.675, elegido: null, bloqueado: false });
+  });
+
+  it('A3: más de 3 s sin mirarlo vuelve a 0: con tiempoDe 3000, al volver necesita 3000 enteros', () => {
+    const s = acumula({ tiempoDe: () => 3000 });
+    expect(recorrer(s, [['A', 2500], [null, 5600], ['A', 9000]])).toEqual(['A@8600']);
+    // Con 2,5 s sin mirarlo todavía conserva lo que no se desgastó (2500 − 1250).
+    expect(recorrer(acumula({ tiempoDe: () => 3000 }), [['A', 2500], [null, 5000], ['A', 9000]])).toEqual(['A@6750']);
+  });
+
+  it('A7: la barra aparece recién a los 200 ms', () => {
+    const s = acumula();
+    recorrer(s, [['A', 100]]);
+    expect(s.actualizar('A', 150)).toEqual(QUIETO);
+    expect(s.actualizar('A', 200)).toEqual({ objetivo: 'A', progreso: 0.2, elegido: null, bloqueado: false });
+    expect(s.actualizar('A', 250)).toEqual({ objetivo: 'A', progreso: 0.25, elegido: null, bloqueado: false });
+  });
+
+  it('A7: se pinta el de más acumulado; a igual valor, el que se mira', () => {
+    const s = acumula();
+    recorrer(s, [['A', 300]]);
+    recorrer(s, [['B', 400]], 350);
+    expect(s.actualizar('B', 450)).toMatchObject({ objetivo: 'A', progreso: 0.225 });
+    // A bajó a 200 y B subió a 200: gana B, que es el que se mira.
+    expect(s.actualizar('B', 500)).toMatchObject({ objetivo: 'B', progreso: 0.2 });
+  });
+
+  it('A4 como S4: al elegir, barra llena; después, bloqueado y con espera', () => {
+    const s = acumula();
+    recorrer(s, [['A', 950]]);
+    expect(s.actualizar('A', 1000)).toEqual({ objetivo: 'A', progreso: 1, elegido: 'A', bloqueado: false });
+    expect(s.actualizar('A', 1050)).toEqual({ objetivo: null, progreso: 0, elegido: null, bloqueado: true });
+    expect(recorrer(s, [['B', 1900]], 1100)).toEqual([]);
+    expect(s.actualizar('B', 1950)).toEqual({ objetivo: null, progreso: 0, elegido: null, bloqueado: true });
+    expect(recorrer(s, [['B', 3500]], 2000)).toEqual(['B@2950']);
+  });
+
+  it('A4 como S4 y S5: mirar A 5 s no vuelve a elegir; salir 400 ms y volver sí; salir 300 ms no alcanza', () => {
+    expect(recorrer(acumula(), [['A', 5950], [null, 6350], ['A', 8000]])).toEqual(['A@1000', 'A@7350']);
+    expect(recorrer(acumula(), [['A', 5950], [null, 6250], ['A', 9000]])).toEqual(['A@1000']);
+  });
+
+  it('A6: lo bloqueado no acumula', () => {
+    const s = acumula();
+    expect(recorrer(s, [['A', 3000]])).toEqual(['A@1000']);
+    expect(s.actualizar('A', 3050)).toEqual({ objetivo: null, progreso: 0, elegido: null, bloqueado: true });
+    // Una salida corta no lo libera: al volver sigue sin cargar.
+    expect(recorrer(s, [['B', 3250], ['A', 6000]], 3100)).toEqual([]);
+    expect(s.actualizar('A', 6050)).toEqual({ objetivo: null, progreso: 0, elegido: null, bloqueado: true });
+  });
+
+  it('A5 como S6: exigirSalida bloquea lo que se mira y deja cargar lo demás', () => {
+    const s = acumula();
+    s.exigirSalida(0);
+    expect(recorrer(s, [['B', 5000]])).toEqual([]);
+    expect(s.actualizar('B', 5050)).toEqual({ objetivo: null, progreso: 0, elegido: null, bloqueado: true });
+    const otro = acumula();
+    otro.exigirSalida(0);
+    expect(recorrer(otro, [['B', 450], ['C', 2000]])).toEqual(['C@1450']);
+  });
+
+  it('A5 como S6: con la mirada en el hueco 200 ms, B queda bloqueado; con 400 ms, B carga', () => {
+    const s = acumula();
+    s.exigirSalida(0);
+    expect(recorrer(s, [[null, 150], ['B', 5000]])).toEqual([]);
+    const otro = acumula();
+    otro.exigirSalida(0);
+    expect(recorrer(otro, [[null, 350], ['B', 2000]])).toEqual(['B@1350']);
+  });
+
+  it('A5: exigirSalida borra lo acumulado', () => {
+    const s = acumula();
+    recorrer(s, [['A', 500]]);
+    s.exigirSalida(500);
+    // A tenía 500, pero vuelve a empezar de 0.
+    expect(recorrer(s, [[null, 850], ['A', 3000]], 550)).toEqual(['A@1850']);
+  });
+
+  it('A5 como S6: exigirSalida conserva la espera después de elegir y olvida los bloqueos de antes', () => {
+    const s = acumula();
+    expect(recorrer(s, [['A', 1000]])).toEqual(['A@1000']);
+    s.exigirSalida(1000);
+    expect(recorrer(s, [[null, 1350], ['B', 1950]], 1050)).toEqual([]);
+    expect(s.actualizar('B', 1990)).toEqual({ objetivo: null, progreso: 0, elegido: null, bloqueado: true });
+    expect(recorrer(s, [['B', 3500]], 2000)).toEqual(['B@3000']);
+    const otro = acumula();
+    expect(recorrer(otro, [['A', 1000]])).toEqual(['A@1000']);
+    otro.exigirSalida(1000);
+    expect(recorrer(otro, [[null, 1350], ['A', 3500]], 1050)).toEqual(['A@2950']);
+  });
+
+  it('A8: configurar conserva lo acumulado, los bloqueos y la espera', () => {
+    const s = acumula();
+    recorrer(s, [['A', 500]]);
+    s.configurar({ tiempoMs: 2000 });
+    expect(s.actualizar('A', 550).progreso).toBeCloseTo(0.275);
+    expect(recorrer(s, [['A', 2500]], 600)).toEqual(['A@2000']);
+    const otro = acumula();
+    expect(recorrer(otro, [['A', 1000]])).toEqual(['A@1000']);
+    otro.configurar({ tiempoMs: 500, esperaMs: 0 });
+    expect(recorrer(otro, [['B', 1950]], 1050)).toEqual([]);
+    expect(recorrer(otro, [['B', 2600]], 2000)).toEqual(['B@2450']);
+  });
+
+  it('A8: reiniciar borra lo acumulado, los bloqueos y la espera', () => {
+    const s = acumula();
+    expect(recorrer(s, [['A', 1000]])).toEqual(['A@1000']);
+    s.reiniciar();
+    expect(recorrer(s, [['A', 2500]], 1050)).toEqual(['A@2050']);
+    const otro = acumula();
+    recorrer(otro, [['A', 500]]);
+    otro.reiniciar();
+    expect(otro.actualizar(null, 550)).toEqual(QUIETO);
+  });
+
+  it('tiempoDe da la mirada larga, también al acumular', () => {
+    const s = acumula({ tiempoDe: (o) => (o === 'seguir' ? 3000 : 1000) });
+    expect(recorrer(s, [['seguir', 4000]])).toEqual(['seguir@3000']);
+  });
+});
+
+describe('crearSelector', () => {
+  it('devuelve cada clase, con sus opciones', () => {
+    const rapido = { ...OPCIONES, tiempoMs: 500 };
+    const clasico = crearSelector<string>('clasico', rapido);
+    const acumulado = crearSelector<string>('acumula', rapido);
+    expect(clasico).toBeInstanceOf(SelectorDwell);
+    expect(acumulado).toBeInstanceOf(SelectorAcumulado);
+    // Con 500 ms: la clásica reinicia A al volver; la que acumula sigue desde lo que le quedó.
+    expect(recorrer(clasico, [['A', 450], ['B', 850], ['A', 3000]])).toEqual(['A@1400']);
+    expect(recorrer(acumulado, [['A', 450], ['B', 850], ['A', 3000]])).toEqual(['A@1100']);
   });
 });
