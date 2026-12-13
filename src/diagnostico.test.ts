@@ -15,7 +15,7 @@ const FIREFOX_LINUX = 'Mozilla/5.0 (X11; Linux x86_64; rv:115.0) Gecko/20100101 
 const IPHONE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1';
 
-/** Datos completos, con los campos de las Fases 4B y 5. */
+/** Datos completos, con los campos de la Fase 5. */
 function datos(): DatosDiagnostico {
   return {
     version: VERSION,
@@ -33,35 +33,57 @@ function datos(): DatosDiagnostico {
       video: { ancho: 640, alto: 480 },
       cuadrosPorSegundo: 16.43,
       msPorCuadro: 47.6,
+      distanciaCm: 57.2,
       parpadeoPorcentaje: 3.46,
       medianaApertura: 0.28,
       umbralParpadeo: 0.088,
+      aperturaPorOjo: { a: 0.28, b: 0.265 },
     },
+    parpadeo: { umbralPorFila: [0.12, 0.11, 0.07], descartadosCalibracion: [0, 0, 3, 0, 2, 0, 8, 12, 10] },
     calibracion: {
       fecha: new Date(2026, 11, 12, 18, 40).toISOString(),
-      aciertos: 4,
-      total: 5,
-      errorPx: 120.4,
       pantalla: { ancho: 1440, alto: 900 },
+      errorEstimadoPx: 85.3,
+      rehechos: 2,
     },
-    medicion: { aciertos: 5, total: 5, errorPx: 95.2 },
-    deriva: { base: { x: 12.4, y: -7.6 }, auto: { x: -0.3, y: 3 } },
+    modelo: { ojo: 'promedio', cuadratico: false, cabeza: false, lambda: 0.1 },
+    mapa: {
+      origen: 'medicion',
+      fecha: new Date(2026, 11, 12, 18, 45).toISOString(),
+      corrimiento: { x: 40, y: 60 },
+      sigma: { x: 30, y: 45 },
+      tamanoMinimo: { x: 200, y: 300 },
+      celda: { ancho: 453, alto: 240 },
+      veredicto: { x: 'bien', y: 'mal' },
+      veredictoCelda: ['bien', 'bien', 'justo', 'bien', 'bien', 'bien', 'mal', null, 'justo'],
+    },
+    sigma: { cruda: { x: 50, y: 48 }, filtrada: { x: 30.4, y: 29.6 } },
+    margen: { x: 36, y: 35 },
+    umbralSaltoPx: 120,
+    deriva: { base: { x: 12.4, y: -7.6 }, auto: { x: -0.3, y: 3 }, sugerirRecentrar: false, medianaErrorUltimas: 0.123 },
     ajustes: {
       tiempoMiradaMs: 1500,
       esperaMs: 1000,
       toleranciaMs: 300,
       confirmacion: 'despues',
       reforzar: true,
+      tablero: 'completo',
+      dwell: 'clasico',
       suavizado: 'agil',
       correccionAuto: false,
+      pasoAPaso: true,
       sonido: true,
       sensibilidadSonido: 'media',
     },
+    modoMouse: 'no',
     voz: { nombre: 'Diego', idioma: 'es-AR' },
     vocesLocales: 3,
     vocesEnLineaOcultas: 5,
     ajustesGuardados: true,
-    contadores: { selecciones: 42, meEquivoque: 2, carasPerdidas: 5, recentrados: 3, sonidosDetectados: 1 },
+    contadores: {
+      selecciones: 42, meEquivoque: 2, carasPerdidas: 5, recentrados: 3,
+      minutosDeUso: 25, sugerenciasRecentrar: 1, correccionesDeshechas: 0, sonidosDetectados: 1,
+    },
     ultimoError: null,
   };
 }
@@ -98,14 +120,25 @@ describe('armarDiagnostico', () => {
         'Video: 640 × 480',
         'Cuadros por segundo: 16,4',
         'Ms por cuadro: 48',
+        'Distancia estimada: 57 cm',
         'Cuadros con parpadeo: 3,5 %',
         'Apertura de ojos: mediana 0,280 · umbral de parpadeo 0,088',
+        'Apertura por ojo: A 0,280 · B 0,265',
+        '',
+        '[Parpadeo]',
+        'Umbral por fila: 0,120 · 0,110 · 0,070',
+        'Descartados al calibrar (%): 0 · 0 · 3 / 0 · 2 · 0 / 8 · 12 · 10',
         '',
         '[Precisión]',
-        'Calibración: 12/12/2026 18:40 · aciertos 4/5 · error 120 px · pantalla 1440 × 900',
-        'Última medición: aciertos 5/5 · error 95 px',
+        'Calibración: 12/12/2026 18:40 · error estimado 85 px · puntos rehechos 2 · pantalla 1440 × 900',
+        'Modelo: promedio de los dos ojos · lineal · sin cabeza · λ 0,1',
+        'Mapa (medido 12/12 18:45): horizontal corrimiento 40 · dispersión 30 · mínimo 200 de 453 px → bien',
+        'Mapa (medido 12/12 18:45): vertical corrimiento 60 · dispersión 45 · mínimo 300 de 240 px → mal',
+        'Celdas: bien bien justo / bien bien bien / mal — justo',
+        'Dispersión: cruda 50 · 48 · filtrada 30 · 30 · margen 36 · 35 · salto 120 px',
         'Recentrado: x 12 px · y -8 px',
         'Corrección automática aprendida: x 0 px · y 3 px',
+        'Sugerir recentrar: no (mediana de las últimas 3: 0,12 de celda)',
         '',
         '[Ajustes]',
         'Tiempo de mirada: 1,5 s',
@@ -113,8 +146,12 @@ describe('armarDiagnostico', () => {
         'Tolerancia: 300 ms',
         'Confirmación: después de decirla',
         'Reforzar mirando de nuevo: sí',
+        'Tablero: completo (3×3)',
+        'Selección: clásica',
         'Suavizado: ágil',
         'Corrección automática: no',
+        'Calibrar paso a paso: sí',
+        'Mouse: no',
         'Confirmar con un sonido: sí',
         'Sensibilidad del sonido: media',
         'Voz: Diego (es-AR)',
@@ -126,6 +163,9 @@ describe('armarDiagnostico', () => {
         '«No, me equivoqué»: 2',
         'Caras perdidas por más de 1 s: 5',
         'Recentrados: 3',
+        'Minutos de uso: 25',
+        'Sugerencias de recentrar: 1',
+        'Correcciones deshechas: 0',
         'Sonidos detectados: 1',
         '',
         '[Errores]',
@@ -155,12 +195,19 @@ describe('armarDiagnostico', () => {
       video: null,
       cuadrosPorSegundo: null,
       msPorCuadro: null,
+      distanciaCm: null,
       parpadeoPorcentaje: null,
       medianaApertura: null,
       umbralParpadeo: null,
+      aperturaPorOjo: null,
     };
+    d.parpadeo = { umbralPorFila: null, descartadosCalibracion: [] };
     d.calibracion = null;
-    d.medicion = { aciertos: 0, total: 5, errorPx: NaN };
+    d.modelo = null;
+    d.mapa = null;
+    d.sigma = { cruda: null, filtrada: null };
+    d.umbralSaltoPx = null;
+    d.deriva.medianaErrorUltimas = null;
     d.voz = null;
     const texto = armarDiagnostico(d);
     for (const linea of [
@@ -172,27 +219,49 @@ describe('armarDiagnostico', () => {
       'Ms por cuadro: sin dato',
       'Cuadros con parpadeo: sin dato',
       'Apertura de ojos: mediana sin dato · umbral de parpadeo sin dato',
+      'Distancia estimada: sin dato',
+      'Apertura por ojo: sin dato',
+      'Umbral por fila: sin dato',
+      'Descartados al calibrar (%): sin dato',
       'Calibración: sin calibrar',
-      'Última medición: aciertos 0/5 · error sin dato',
+      'Modelo: sin calibrar',
+      'Mapa: sin medir',
+      'Dispersión: cruda sin dato · filtrada sin dato · margen 36 · 35 · salto sin dato',
+      'Sugerir recentrar: no (mediana de las últimas 3: sin dato)',
       'Voz: ninguna',
     ]) {
       expect(texto.split('\n')).toContain(linea);
     }
-    expect(armarDiagnostico({ ...datos(), medicion: null })).toContain('Última medición: sin medir');
   });
 
-  it('sin los ajustes de las Fases 4B y 5, sus líneas no aparecen', () => {
+  it('el mapa de la calibración, la selección que acumula, «Solo Sí / No» y el mouse con ruido', () => {
     const d = datos();
-    delete d.camara.resolucionPedida;
-    delete d.ajustes.suavizado;
-    delete d.ajustes.correccionAuto;
+    if (d.mapa) d.mapa.origen = 'calibracion';
+    d.ajustes = { ...d.ajustes, dwell: 'acumula', tablero: 'sino', suavizado: 'ventana' };
+    d.modoMouse = 'inestable';
+    d.modelo = { ojo: 'b', cuadratico: true, cabeza: true, lambda: 1 };
+    const lineas = armarDiagnostico(d).split('\n');
+    expect(lineas).toContain('Celdas: bien bien justo / bien bien bien / mal — justo');
+    expect(lineas.some((l) => l.startsWith('Mapa (de la calibración 12/12 18:45): horizontal'))).toBe(true);
+    for (const linea of [
+      'Selección: acumula',
+      'Tablero: solo Sí / No',
+      'Suavizado: para mirada inestable (ventana)',
+      'Mouse con ruido: inestable',
+      'Modelo: solo el ojo izquierdo (B) · cuadrático · con cabeza · λ 1',
+    ]) {
+      expect(lineas).toContain(linea);
+    }
+    expect(armarDiagnostico({ ...datos(), modoMouse: 'sin-ruido' })).toContain('Mouse: sin ruido');
+  });
+
+  it('sin los ajustes de la Fase 5, sus líneas no aparecen', () => {
+    const d = datos();
     delete d.ajustes.sonido;
     delete d.ajustes.sensibilidadSonido;
     delete d.contadores.sonidosDetectados;
     const texto = armarDiagnostico(d);
-    for (const etiqueta of [
-      'Resolución pedida', 'Suavizado', 'Corrección automática:', 'Confirmar con un sonido', 'Sensibilidad', 'Sonidos detectados',
-    ]) {
+    for (const etiqueta of ['Confirmar con un sonido', 'Sensibilidad', 'Sonidos detectados']) {
       expect(texto).not.toContain(etiqueta);
     }
     expect(texto).toContain('Corrección automática aprendida: x 0 px · y 3 px');
@@ -201,7 +270,7 @@ describe('armarDiagnostico', () => {
   it('una fecha de calibración ilegible no rompe nada', () => {
     const d = datos();
     if (d.calibracion) d.calibracion.fecha = 'cualquier cosa';
-    expect(armarDiagnostico(d)).toContain('Calibración: sin dato · aciertos 4/5');
+    expect(armarDiagnostico(d)).toContain('Calibración: sin dato · error estimado 85 px');
   });
 
   it('el último error queda en una sola línea', () => {
@@ -215,11 +284,20 @@ describe('armarDiagnostico', () => {
     expect(camposDeTexto(conError).sort()).toEqual([
       'agenteUsuario',
       'ajustes.confirmacion',
+      'ajustes.dwell',
       'ajustes.sensibilidadSonido',
       'ajustes.suavizado',
+      'ajustes.tablero',
       'calibracion.fecha',
       'camara.procesadorActivo',
       'camara.procesadorPedido',
+      'mapa.fecha',
+      'mapa.origen',
+      'mapa.veredicto.x',
+      'mapa.veredicto.y',
+      ...[0, 1, 2, 3, 4, 5, 6, 8].map((n) => `mapa.veredictoCelda.${n}`),
+      'modelo.ojo',
+      'modoMouse',
       'ultimoError',
       'version',
       'voz.idioma',
