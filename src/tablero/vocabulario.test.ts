@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buscarOpcion, CELDA_VOLVER, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, URGENTE, VOLVER,
+  buscarOpcion, CELDA_VOLVER, CELDA_VOLVER_INICIO, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, URGENTE, VOLVER,
   type Genero, type IdPantalla, type Opcion, type Pantalla,
 } from './vocabulario';
 
@@ -40,15 +40,13 @@ describe('vocabulario: invariantes', () => {
     }
   });
 
-  it('I3: Volver está en la celda 6 de todas las subpantallas y en ninguna otra; Seguir en ninguna', () => {
+  it('I3: Volver está en la celda 6 de todas las subpantallas y en la 8 de Inicio, en ninguna otra; Seguir en ninguna', () => {
     for (const { pantalla, celda, opcion } of todasLasUbicaciones()) {
-      if (opcion === VOLVER) {
-        expect(pantalla.id).not.toBe('inicio');
-        expect(celda).toBe(CELDA_VOLVER);
-      }
+      if (opcion === VOLVER) expect(celda).toBe(pantalla.id === 'inicio' ? CELDA_VOLVER_INICIO : CELDA_VOLVER);
       expect(opcion).not.toBe(SEGUIR);
     }
     for (const p of SUBPANTALLAS) expect(p.celdas[CELDA_VOLVER]).toBe(VOLVER);
+    expect(PANTALLAS.inicio.celdas[CELDA_VOLVER_INICIO]).toBe(VOLVER);
   });
 
   it('I4: los ids son únicos y la fila fija comparte el mismo objeto', () => {
@@ -66,17 +64,23 @@ describe('vocabulario: invariantes', () => {
     }
   });
 
-  it('I5: "abre" solo en Inicio y en la fila fija, hacia una subpantalla; un nivel de profundidad', () => {
+  it('I5: "abre" solo en Inicio y en la fila fija, hacia una subpantalla; un nivel, salvo «Responder…» en Necesito', () => {
+    const esResponder = (p: Pantalla, o: Opcion) => p.id === 'necesito' && o.tipo === 'categoria' && o.abre === 'responder';
     for (const { pantalla, celda, opcion } of todasLasUbicaciones()) {
       if (!opcion.abre) continue;
-      expect(pantalla.id === 'inicio' || FILA_FIJA.includes(celda)).toBe(true);
+      expect(pantalla.id === 'inicio' || FILA_FIJA.includes(celda) || esResponder(pantalla, opcion)).toBe(true);
       expect(opcion.abre).not.toBe('inicio');
       expect(PANTALLAS[opcion.abre]).toBeDefined();
     }
-    // Desde una subpantalla solo se llega a otra por la fila fija (la enfermera), nunca más abajo.
+    // Desde una subpantalla solo se llega a otra por la fila fija (la enfermera) o, en Necesito, a Responder.
     for (const p of SUBPANTALLAS) {
-      for (const o of p.celdas.slice(3)) expect(o.abre).toBeUndefined();
+      for (const o of p.celdas.slice(3)) if (!esResponder(p, o)) expect(o.abre).toBeUndefined();
     }
+    expect(PANTALLAS.necesito.celdas[8]).toMatchObject({ id: 'responder', tipo: 'categoria', abre: 'responder' });
+    expect(PANTALLAS.responder.celdas[5]).toMatchObject({ id: 'ruido', fuerte: 'Hay demasiado ruido' });
+    // Solo Responder tiene padre (profundidad 2); ninguna pantalla se abre desde Inicio y desde otra a la vez.
+    expect(Object.values(PANTALLAS).filter((p) => p.padre !== undefined).map((p) => [p.id, p.padre])).toEqual([['responder', 'necesito']]);
+    expect(PANTALLAS.inicio.celdas.some((o) => o.abre === 'responder')).toBe(false);
   });
 
   it('I6: toda frase que abre una pantalla tiene su versión fuerte en la misma celda de esa pantalla, y al revés', () => {

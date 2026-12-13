@@ -97,15 +97,37 @@ describe('navegación: reglas', () => {
 
   it('N3: al cambiar de vista el refuerzo se borra y alcanza con mostrar', () => {
     const conRefuerzo = enPantalla('sed', { opcionId: 'sed-boca', hasta: 6000 });
-    expect(elegir(conRefuerzo, 'volver', 2000, CTX)).toEqual({ estado: enPantalla('inicio'), efectos: [MOSTRAR] });
+    expect(elegir(conRefuerzo, 'volver', 2000, CTX)).toEqual({ estado: { ...enPantalla('inicio'), ultima: 'sed' }, efectos: [MOSTRAR] });
   });
 
   it('N4: una categoría abre su pantalla sin decir nada', () => {
     expect(elegir(estadoInicial(), 'necesito', 1000, CTX)).toEqual({ estado: enPantalla('necesito'), efectos: [MOSTRAR] });
   });
 
-  it('N5: Volver vuelve a Inicio sin decir nada', () => {
-    expect(elegir(enPantalla('necesito'), 'volver', 1000, CTX)).toEqual({ estado: enPantalla('inicio'), efectos: [MOSTRAR] });
+  it('N5: Volver vuelve a Inicio sin decir nada (y recuerda de dónde vino)', () => {
+    expect(elegir(enPantalla('necesito'), 'volver', 1000, CTX)).toEqual({
+      estado: { ...enPantalla('inicio'), ultima: 'necesito' }, efectos: [MOSTRAR],
+    });
+  });
+
+  it('N5b: Volver en Inicio vuelve a la última subpantalla; sin ninguna, vuelve a mostrar Inicio', () => {
+    expect(elegir(estadoInicial(), 'volver', 1000, CTX)).toEqual({ estado: enPantalla('inicio'), efectos: [MOSTRAR] });
+    const r = recorrer(['siento', 'volver', 'volver']);
+    expect(r.estado.vista).toEqual({ tipo: 'tablero', pantalla: 'siento' });
+    // Una confirmación que vino de una subpantalla cuenta como esa subpantalla.
+    const conf = elegir(confirmando('enfermera', 'gracias'), 'volver', 2000, CTX).estado;
+    expect(conf.vista).toEqual({ tipo: 'tablero', pantalla: 'gracias' });
+    // Seguir (descanso) va siempre a Inicio, aunque haya una última.
+    expect(elegir({ ...DESCANSO, ultima: 'sed' }, SEGUIR.id, 1000, CTX).estado.vista).toEqual({ tipo: 'tablero', pantalla: 'inicio' });
+  });
+
+  it('N5c: «Responder…» está en Necesito; su Volver vuelve a Necesito y de ahí a Inicio', () => {
+    const r = recorrer(['necesito', 'responder', 'ruido', 'volver']);
+    expect(r.dicho).toEqual(['Hay mucho ruido']);
+    expect(r.estado.vista).toEqual({ tipo: 'tablero', pantalla: 'necesito' });
+    const enInicio = recorrer(['volver'], CTX, r.estado).estado;
+    expect(enInicio).toEqual({ ...enPantalla('inicio'), ultima: 'necesito' });
+    expect(recorrer(['volver'], CTX, enInicio).estado.vista).toEqual({ tipo: 'tablero', pantalla: 'necesito' });
   });
 
   it('N6: una frase que abre una pantalla y no se confirma se dice y abre la pantalla', () => {
@@ -290,10 +312,10 @@ describe('navegación: vistas armadas', () => {
     expect(v.tono).toBe('normal');
     expect(v.texto).toBeNull();
     expect(v.objetivos.map((o) => o.id)).toEqual(
-      ['si', 'enfermera', 'no', 'dolor', 'sed', 'necesito', 'siento', 'gracias', 'responder'],
+      ['si', 'enfermera', 'no', 'dolor', 'sed', 'necesito', 'siento', 'gracias', 'volver'],
     );
     expect(v.objetivos.map((o) => o.clase)).toEqual(
-      ['si', 'urgente', 'no', 'frase', 'frase', 'categoria', 'categoria', 'frase', 'categoria'],
+      ['si', 'urgente', 'no', 'frase', 'frase', 'categoria', 'categoria', 'frase', 'volver'],
     );
     v.objetivos.forEach((o, n) => {
       expect(o.area).toEqual(area(Math.floor(n / 3), n % 3));
@@ -365,7 +387,7 @@ describe('navegación: vistas armadas', () => {
     expect(inicio.objetivos.map((o) => o.icono)).toEqual(PANTALLAS.inicio.celdas.map((o) => o.icono));
     // Abren otra pantalla: la enfermera, las frases con "abre" y las categorías.
     expect(inicio.objetivos.filter((o) => o.flecha).map((o) => o.id)).toEqual(
-      ['enfermera', 'dolor', 'sed', 'necesito', 'siento', 'gracias', 'responder'],
+      ['enfermera', 'dolor', 'sed', 'necesito', 'siento', 'gracias'],
     );
     const dolor = armarVista(enPantalla('dolor'), CTX);
     expect(dolor.objetivos.filter((o) => o.flecha).map((o) => o.id)).toEqual(['enfermera']);

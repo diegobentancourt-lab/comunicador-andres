@@ -19,6 +19,8 @@ export type Vista =
 export interface EstadoNav {
   vista: Vista;
   refuerzo: { opcionId: string; hasta: number } | null;
+  /** La última subpantalla desde la que se llegó a Inicio: adónde lleva el Volver de Inicio. */
+  ultima?: IdPantalla;
 }
 
 export interface ContextoNav {
@@ -96,6 +98,10 @@ export function estadoInicial(inicio: 'inicio' | 'sino' = 'inicio'): EstadoNav {
 }
 
 export function elegir(e: EstadoNav, id: string, ahora: number, ctx: ContextoNav): ResultadoNav {
+  return conHistoria(e, elegirSinHistoria(e, id, ahora, ctx));
+}
+
+function elegirSinHistoria(e: EstadoNav, id: string, ahora: number, ctx: ContextoNav): ResultadoNav {
   const ubicada = disposicion(e.vista, vocabularioDe(ctx)).find((u) => u.opcion.id === id);
   // Lo que no está en la vista actual no hace nada.
   if (!ubicada) return { estado: e, efectos: [] };
@@ -109,6 +115,10 @@ export function elegir(e: EstadoNav, id: string, ahora: number, ctx: ContextoNav
 
 /** Confirmación vencida → vuelve en silencio; refuerzo vencido → la etiqueta vuelve a la normal. */
 export function vencer(e: EstadoNav, ahora: number): ResultadoNav {
+  return conHistoria(e, vencerSinHistoria(e, ahora));
+}
+
+function vencerSinHistoria(e: EstadoNav, ahora: number): ResultadoNav {
   const v = e.vista;
   if (v.tipo === 'confirmar' && ahora >= v.hasta) {
     return { estado: { vista: tablero(v.desde), refuerzo: null }, efectos: [MOSTRAR] };
@@ -199,7 +209,7 @@ function elegirEnTablero(e: EstadoNav, pantalla: IdPantalla, o: Opcion, ahora: n
     const fuerte = decirTexto(conGenero(o.fuerte, ctx.genero), o.urgente === true);
     return { estado: { vista: e.vista, refuerzo: null }, efectos: [fuerte, REDIBUJAR] };
   }
-  const accion = encerrar(e.vista, accionDe(o, pantalla, ahora, ctx));
+  const accion = encerrar(e.vista, accionDe(o, pantalla, ahora, ctx, e.ultima));
   // Cambiar de vista borra el refuerzo: `mostrar` ya dibuja todo de nuevo.
   if (accion.vista !== null) return aplicar(e.vista, accion);
   // Se queda en la pantalla: si tiene versión fuerte, se ofrece un rato en la misma celda.
@@ -208,11 +218,13 @@ function elegirEnTablero(e: EstadoNav, pantalla: IdPantalla, o: Opcion, ahora: n
   return { estado: { vista: e.vista, refuerzo }, efectos: cambiaLoQueSeVe ? [...accion.efectos, REDIBUJAR] : accion.efectos };
 }
 
-/** Lo que hace una opción elegida en el tablero, o la enfermera desde otra vista (`desde`: adónde se vuelve). */
-function accionDe(o: Opcion, desde: IdPantalla, ahora: number, ctx: ContextoNav): Accion {
+/**
+ * Lo que hace una opción elegida en el tablero, o la enfermera desde otra vista (`desde`: adónde se vuelve).
+ * `ultima`: adónde lleva el Volver de Inicio (sin ella, Inicio se vuelve a mostrar; Seguir no la pasa).
+ */
+function accionDe(o: Opcion, desde: IdPantalla, ahora: number, ctx: ContextoNav, ultima?: IdPantalla): Accion {
   if (o.tipo === 'categoria') return { efectos: [], vista: o.abre ? tablero(o.abre) : null };
-  // En «Solo Sí / No», Volver vuelve a su propio tablero (lo vuelve a mostrar).
-  if (o.tipo === 'volver') return { efectos: [], vista: tablero(desde === 'sino' ? 'sino' : 'inicio') };
+  if (o.tipo === 'volver') return { efectos: [], vista: tablero(destinoVolver(desde, ultima, vocabularioDe(ctx))) };
   const dicha = decirOpcion(o, ctx.genero);
   if (o.descansar) return { efectos: [dicha], vista: { tipo: 'descanso' } };
   if (o.confirmar && ctx.confirmacion !== 'no') {
@@ -242,6 +254,37 @@ function accionAlConfirmar(v: VistaConfirmar, o: Opcion, ahora: number, ctx: Con
   if (o.id === urgente.id) return { efectos: [decirOpcion(urgente, ctx.genero)], vista: tablero('enfermera') };
   // La enfermera, como si se eligiera en la pantalla de la que vino la confirmación.
   return accionDe(o, v.desde, ahora, ctx);
+}
+
+/**
+ * Adónde lleva Volver: en «Solo Sí / No», a su propio tablero (lo vuelve a mostrar);
+ * en Inicio, a la última subpantalla (o a Inicio mismo); en una subpantalla, a la
+ * que la abre (`padre`) o a Inicio.
+ */
+function destinoVolver(desde: IdPantalla, ultima: IdPantalla | undefined, voc: Vocabulario): IdPantalla {
+  if (desde === 'sino') return 'sino';
+  if (desde === 'inicio') return ultima ?? 'inicio';
+  return voc.pantallas[desde].padre ?? 'inicio';
+}
+
+/** La pantalla de una vista: la del tablero, o de la que vino la confirmación. */
+function pantallaDe(v: Vista): IdPantalla | null {
+  if (v.tipo === 'tablero') return v.pantalla;
+  if (v.tipo === 'confirmar') return v.desde;
+  return null;
+}
+
+/**
+ * Recuerda la subpantalla desde la que se llega a Inicio (para el Volver de
+ * Inicio); en cualquier otro paso, lo recordado sigue igual.
+ */
+function conHistoria(antes: EstadoNav, r: ResultadoNav): ResultadoNav {
+  const llega = r.estado.vista;
+  const desde = pantallaDe(antes.vista);
+  const llegaAInicio = llega.tipo === 'tablero' && llega.pantalla === 'inicio';
+  const ultima = llegaAInicio && desde !== null && desde !== 'inicio' && desde !== 'sino' ? desde : antes.ultima;
+  if (ultima === undefined || r.estado.ultima === ultima) return r;
+  return { estado: { ...r.estado, ultima }, efectos: r.efectos };
 }
 
 /** Adónde lleva una opción después de confirmarla. */

@@ -2,7 +2,9 @@
 // grilla de 3×3 (celdas 0 a 8, fila por fila) con la fila de arriba fija:
 // Sí, Llamen a la enfermera, No. Lo que se ve es lo que se dice: la frase
 // dicha puede agregar algo ("por favor"), pero siempre contiene la etiqueta.
-// Las categorías ("Necesito…") y "Volver" no se dicen.
+// Las categorías ("Necesito…") y "Volver" no se dicen. Volver está en todas,
+// también en Inicio (celda 8), donde vuelve a la última subpantalla.
+// «Responder…» está dentro de «Necesito…»: su Volver vuelve ahí (`padre`).
 // Aparte está el tablero «Solo Sí / No» ('sino'), que elige el cuidador: Sí, la
 // enfermera y No en columnas, como la confirmación, para cuando la mirada no
 // alcanza para el 3×3. Ninguna opción lo abre.
@@ -49,10 +51,14 @@ export interface Pantalla {
   celdas: readonly Opcion[];
   /** En columnas: la primera opción en toda la columna izquierda, la segunda arriba al medio y la tercera en toda la derecha. */
   disposicion?: 'columnas';
+  /** Adónde lleva Volver si no es a Inicio (la pantalla que abre esta). */
+  padre?: IdPantalla;
 }
 
-/** "Volver" va siempre abajo a la izquierda. */
+/** "Volver" va abajo a la izquierda en las subpantallas. */
 export const CELDA_VOLVER = 6;
+/** En Inicio, "Volver" va abajo a la derecha y vuelve a la última subpantalla. */
+export const CELDA_VOLVER_INICIO = 8;
 
 export const SI: Opcion = { id: 'si', etiqueta: 'Sí', tipo: 'frase', fuerte: '¡Sí, seguro!', estilo: 'si', icono: '👍' };
 export const NO: Opcion = { id: 'no', etiqueta: 'No', tipo: 'frase', fuerte: '¡No, para nada!', estilo: 'no', icono: '👎' };
@@ -82,7 +88,7 @@ export const PANTALLAS: Readonly<Record<IdPantalla, Pantalla>> = {
     cat('necesito', 'Necesito…', 'necesito', '🙋'),
     cat('siento', 'Me siento…', 'siento', '🙂'),
     f('gracias', 'Gracias', { icono: '🙏', abre: 'gracias' }),
-    cat('responder', 'Responder…', 'responder', '💬'),
+    VOLVER,
   ] },
   dolor: { id: 'dolor', titulo: '¿Dónde te duele?', celdas: [
     SI, ENFERMERA, NO,
@@ -118,7 +124,7 @@ export const PANTALLAS: Readonly<Record<IdPantalla, Pantalla>> = {
     f('calor', 'Tengo calor', { icono: '🥵', fuerte: 'Tengo mucho calor' }),
     VOLVER,
     f('acomodar', 'Necesito que me acomoden', { icono: '🛏️' }),
-    f('ruido', 'Hay mucho ruido', { icono: '🔊', fuerte: 'Hay demasiado ruido' }),
+    cat('responder', 'Responder…', 'responder', '💬'),
   ] },
   siento: { id: 'siento', titulo: 'Me siento…', celdas: [
     SI, ENFERMERA, NO,
@@ -138,11 +144,11 @@ export const PANTALLAS: Readonly<Record<IdPantalla, Pantalla>> = {
     f('gracias-muchas', 'Muchísimas gracias', { icono: '🙏', refuerzaA: 'gracias' }),
     f('gracias-todo', 'Gracias por todo', { icono: '💐' }),
   ] },
-  responder: { id: 'responder', titulo: 'Responder', celdas: [
+  responder: { id: 'responder', titulo: 'Responder', padre: 'necesito', celdas: [
     SI, ENFERMERA, NO,
     f('momento', 'Un momento, por favor', { icono: '⏳' }),
     f('no-se', 'No sé', { icono: '🤷' }),
-    f('otra-cosa', 'Otra cosa', { icono: '💭' }),
+    f('ruido', 'Hay mucho ruido', { icono: '🔊', fuerte: 'Hay demasiado ruido' }),
     VOLVER,
     f('mas-o-menos', 'Más o menos', { icono: '😐' }),
     f('despacio', 'Más despacio, por favor', { icono: '🐢' }),
