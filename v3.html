@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comunicador por mirada — versión 3</title>
+</head>
+<body class="preparando">
+
+<!-- Uso: una pregunta al medio; Sí en toda la izquierda, No en toda la derecha. -->
+<div id="uso">
+  <div class="zona si" data-zona="si"><div class="contenido" id="zSi"><span class="etiqueta">Sí</span></div><div class="bar"></div></div>
+  <div class="medio">
+    <div class="zona urgente" data-zona="enfermera"><div class="contenido" id="zEnfermera"><span class="etiqueta">Llamen a la enfermera</span></div><div class="bar"></div></div>
+    <!-- La pregunta no se elige: mirarla es descansar. -->
+    <div class="pregunta">
+      <div id="preguntaPicto"></div>
+      <div id="preguntaTexto"></div>
+      <div id="preguntaDetalle"></div>
+    </div>
+    <div class="zona volver" data-zona="volver"><div class="contenido" id="zVolver"><span class="etiqueta">Volver</span></div><div class="bar"></div></div>
+  </div>
+  <div class="zona no" data-zona="no"><div class="contenido" id="zNo"><span class="etiqueta">No</span></div><div class="bar"></div></div>
+</div>
+
+<!-- Preparación (para el cuidador). -->
+<div id="preparacion">
+  <h1>Comunicador — versión 3</h1>
+  <p class="explicacion">Cada pantalla es una pregunta. Para decir <b>Sí</b>, mirar o girar la cabeza a la izquierda;
+    para <b>No</b>, a la derecha. Arriba al medio, <b>Llamen a la enfermera</b>; abajo, <b>Volver</b>.
+    Mirar la pregunta del medio no elige nada.</p>
+
+  <div class="botones">
+    <button type="button" id="bCamara">Usar la cámara</button>
+    <button type="button" id="bMouse">Usar el mouse (prueba)</button>
+  </div>
+
+  <label class="fila"><span>Tiempo de mirada para elegir</span>
+    <select id="sTiempo">
+      <option value="1000">1 segundo</option>
+      <option value="1500">1,5 segundos</option>
+      <option value="2000">2 segundos</option>
+      <option value="3000">3 segundos</option>
+    </select></label>
+  <div class="fila"><label for="sVoz">Voz</label> <select id="sVoz"></select>
+    <button type="button" id="bProbarVoz">Probar voz</button></div>
+
+  <div class="botones">
+    <button type="button" id="bCalibrar" disabled>Calibrar</button>
+    <button type="button" id="bEmpezar" disabled>Empezar</button>
+  </div>
+  <p class="estado" id="estado"></p>
+  <p class="teclas">Durante el uso y la calibración: <b>Escape</b> vuelve a esta pantalla. Al calibrar, <b>Espacio</b> toma el punto ya.</p>
+</div>
+
+<!-- Calibración: un punto grande por vez. -->
+<div id="calib"><div id="puntoCalib"></div><div id="calibTexto"></div></div>
+
+<div id="aviso"></div>
+<video id="video" playsinline muted></video>
+<canvas id="lienzo" width="1" height="1" style="display:none"></canvas>
+
+<script type="module" src="./src/v3/main.ts"></script>
+</body>
+</html>
