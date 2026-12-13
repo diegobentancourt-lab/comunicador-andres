@@ -86,6 +86,8 @@ describe('leerJson y escribirJson', () => {
   });
 
   it('las claves llevan el prefijo de la versión 2', () => {
-    expect(CLAVES).toEqual({ ajustes: 'comunicador.v2.ajustes', calibracion: 'comunicador.v2.calibracion' });
+    expect(CLAVES).toEqual({
+      ajustes: 'comunicador.v2.ajustes', calibracion: 'comunicador.v2.calibracion', botones: 'comunicador.v2.botones',
+    });
   });
 });

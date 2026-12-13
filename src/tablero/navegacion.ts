@@ -5,8 +5,8 @@
 // otro tablero ni al descanso. Solo el cuidador cambia de tablero (estadoInicial).
 
 import {
-  buscarOpcion, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, TEXTOS, URGENTE, VOLVER,
-  type Genero, type IdPantalla, type Opcion, type ZonaCuerpo,
+  buscarEn, conGenero, etiquetaDe, fraseDe, TEXTOS, VOCABULARIO,
+  type Genero, type IdPantalla, type Opcion, type Vocabulario, type ZonaCuerpo,
 } from './vocabulario';
 
 export type ModoConfirmacion = 'despues' | 'antes' | 'no';
@@ -27,6 +27,8 @@ export interface ContextoNav {
   genero: Genero;
   ventanaReforzarMs: number;
   plazoConfirmarMs: number;
+  /** Las pantallas con los cambios del cuidador; sin esto, el vocabulario original. */
+  vocabulario?: Vocabulario;
 }
 
 export type Efecto =
@@ -94,7 +96,7 @@ export function estadoInicial(inicio: 'inicio' | 'sino' = 'inicio'): EstadoNav {
 }
 
 export function elegir(e: EstadoNav, id: string, ahora: number, ctx: ContextoNav): ResultadoNav {
-  const ubicada = disposicion(e.vista).find((u) => u.opcion.id === id);
+  const ubicada = disposicion(e.vista, vocabularioDe(ctx)).find((u) => u.opcion.id === id);
   // Lo que no está en la vista actual no hace nada.
   if (!ubicada) return { estado: e, efectos: [] };
   const o = ubicada.opcion;
@@ -123,7 +125,8 @@ export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
   const mirada = v.tipo === 'descanso' ? 'larga' : 'normal';
   // En «Solo Sí / No» nada abre otra pantalla: sin flechas.
   const conFlechas = !enSoloSiNo(v);
-  const objetivos = disposicion(v).map(({ opcion, area }): ObjetivoVista => ({
+  const voc = vocabularioDe(ctx);
+  const objetivos = disposicion(v, voc).map(({ opcion, area }): ObjetivoVista => ({
     id: opcion.id,
     etiqueta: etiquetaVisible(opcion, e.refuerzo?.opcionId === opcion.id, g),
     clase: opcion.estilo ?? opcion.tipo,
@@ -132,9 +135,9 @@ export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
     ...(opcion.cuerpo !== undefined ? { cuerpo: opcion.cuerpo } : { icono: opcion.icono }),
     flecha: conFlechas && (opcion.abre !== undefined || opcion.tipo === 'categoria'),
   }));
-  if (v.tipo === 'tablero') return { titulo: PANTALLAS[v.pantalla].titulo, objetivos, tono: 'normal', texto: null };
+  if (v.tipo === 'tablero') return { titulo: voc.pantallas[v.pantalla].titulo, objetivos, tono: 'normal', texto: null };
   if (v.tipo === 'descanso') return { titulo: TEXTOS.descanso, objetivos, tono: 'descanso', texto: null };
-  const confirmada = buscarOpcion(v.opcionId);
+  const confirmada = buscarEn(voc, v.opcionId);
   return {
     titulo: v.yaDicha ? TEXTOS.confirmarDespues : TEXTOS.confirmarAntes,
     objetivos,
@@ -148,21 +151,22 @@ export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
  * Las opciones de una vista con su lugar en la grilla, en el orden de los objetivos.
  * En un tablero de 3×3, el índice es el número de celda.
  */
-function disposicion(v: Vista): { opcion: Opcion; area: Area }[] {
+function disposicion(v: Vista, voc: Vocabulario): { opcion: Opcion; area: Area }[] {
+  const { si, no, enfermera, urgente, seguir } = voc.fijas;
   if (v.tipo === 'tablero') {
-    const p = PANTALLAS[v.pantalla];
-    if (p.disposicion === 'columnas') return enColumnas(p.celdas[0], p.celdas[1], p.celdas[2]);
+    const p = voc.pantallas[v.pantalla];
+    if (p.disposicion === 'columnas') return enColumnas(p.celdas[0], p.celdas[1], p.celdas[2], voc);
     return p.celdas.map((opcion, n) => ({ opcion, area: celda(n) }));
   }
   // En la confirmación, arriba al medio va la enfermera (o "¡Es urgente!" si lo
   // que se confirma es la enfermera); la frase confirmada queda en el centro, libre.
-  if (v.tipo === 'confirmar') return enColumnas(SI, v.opcionId === ENFERMERA.id ? URGENTE : ENFERMERA, NO);
+  if (v.tipo === 'confirmar') return enColumnas(si, v.opcionId === enfermera.id ? urgente : enfermera, no, voc);
   return [
-    { opcion: SI, area: celda(0) },
-    { opcion: ENFERMERA, area: celda(1) },
-    { opcion: NO, area: celda(2) },
+    { opcion: si, area: celda(0) },
+    { opcion: enfermera, area: celda(1) },
+    { opcion: no, area: celda(2) },
     // Inicio en el lugar de Volver de los tableros: el centro, donde descansa la mirada, queda libre.
-    { opcion: SEGUIR, area: celda(6) },
+    { opcion: seguir, area: celda(6) },
   ];
 }
 
@@ -171,13 +175,17 @@ function disposicion(v: Vista): { opcion: Opcion; area: Area }[] {
  * toda la columna izquierda, otra arriba al medio, otra en toda la derecha y
  * Volver abajo al medio. El centro queda libre.
  */
-function enColumnas(izquierda: Opcion, medio: Opcion, derecha: Opcion): { opcion: Opcion; area: Area }[] {
+function enColumnas(izquierda: Opcion, medio: Opcion, derecha: Opcion, voc: Vocabulario): { opcion: Opcion; area: Area }[] {
   return [
     { opcion: izquierda, area: areaEn(0, 0, 3) },
     { opcion: medio, area: celda(1) },
     { opcion: derecha, area: areaEn(0, 2, 3) },
-    { opcion: VOLVER, area: celda(7) },
+    { opcion: voc.fijas.volver, area: celda(7) },
   ];
+}
+
+function vocabularioDe(ctx: ContextoNav): Vocabulario {
+  return ctx.vocabulario ?? VOCABULARIO;
 }
 
 function etiquetaVisible(o: Opcion, reforzada: boolean, g: Genero): string {
@@ -218,18 +226,20 @@ function accionDe(o: Opcion, desde: IdPantalla, ahora: number, ctx: ContextoNav)
 }
 
 function accionAlConfirmar(v: VistaConfirmar, o: Opcion, ahora: number, ctx: ContextoNav): Accion {
-  const confirmada = buscarOpcion(v.opcionId);
-  if (o === SI) {
+  const { si, no, volver, urgente } = vocabularioDe(ctx).fijas;
+  const confirmada = buscarEn(vocabularioDe(ctx), v.opcionId);
+  // Por id: con cambios del cuidador, las fijas son objetos nuevos.
+  if (o.id === si.id) {
     const dicho = v.yaDicha || !confirmada ? decirTexto(TEXTOS.dichoAlConfirmar) : decirOpcion(confirmada, ctx.genero);
     return { efectos: [dicho], vista: confirmada ? destinoDe(confirmada, v.desde) : tablero(v.desde) };
   }
-  if (o === NO) {
+  if (o.id === no.id) {
     const dicho = v.yaDicha ? [decirTexto(TEXTOS.meEquivoque)] : [];
     return { efectos: [...dicho, ERROR], vista: tablero(v.desde) };
   }
   // Volver: en silencio a la pantalla de la que vino, como cuando vence el plazo.
-  if (o === VOLVER) return { efectos: [], vista: tablero(v.desde) };
-  if (o === URGENTE) return { efectos: [decirOpcion(URGENTE, ctx.genero)], vista: tablero('enfermera') };
+  if (o.id === volver.id) return { efectos: [], vista: tablero(v.desde) };
+  if (o.id === urgente.id) return { efectos: [decirOpcion(urgente, ctx.genero)], vista: tablero('enfermera') };
   // La enfermera, como si se eligiera en la pantalla de la que vino la confirmación.
   return accionDe(o, v.desde, ahora, ctx);
 }

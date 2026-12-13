@@ -38,6 +38,12 @@
   #preparacion .fila input[type="range"] { flex: 0 1 160px; min-width: 110px; }
   #preparacion .fila b { min-width: 3.5em; }
   #preparacion #sVoz { min-width: 12em; max-width: 100%; }
+  #preparacion .fila input[type="text"] {
+    flex: 1 1 200px; min-width: 0; font-size: 16px; padding: 7px 10px;
+    border-radius: 8px; border: 1px solid #a89f8c; background: #fff; color: #222;
+  }
+  #preparacion .fila input[type="text"]:disabled { opacity: 0.5; }
+  #preparacion #sEdBoton { min-width: 12em; max-width: 100%; }
   #preparacion .opcion { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
   #preparacion .opcion input { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; }
   #preparacion .estado { margin: 10px 0 0; color: #3d4752; }

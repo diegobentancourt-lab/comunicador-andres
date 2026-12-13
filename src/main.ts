@@ -32,7 +32,7 @@ import {
 import { estimarDistanciaCm } from './mirada/ubicacion';
 import {
   armarVista, elegir, estadoInicial, vencer,
-  type EstadoNav, type ResultadoNav, type VistaArmada,
+  type ContextoNav, type EstadoNav, type ResultadoNav, type VistaArmada,
 } from './tablero/navegacion';
 import { SEGUIR, TEXTOS } from './tablero/vocabulario';
 import { crearCalibrador, type PuntoMedido } from './ui/calibrar';
@@ -41,6 +41,7 @@ import {
   $, alCambiarPantallaCompleta, almacenamientoLocal, enPantallaCompleta, esControl, pantallaCompleta,
 } from './ui/dom';
 import { copiarTexto } from './ui/portapapeles';
+import { crearEditorBotones } from './ui/editorBotones';
 import { crearPreparacion } from './ui/preparacion';
 import { crearTablero } from './ui/tablero';
 import { VERSION } from './version';
@@ -81,10 +82,15 @@ let modo: Modo = 'preparando';
 // Ajustes guardados en esta computadora (en memoria si el navegador no deja guardar).
 const almacen = crearAlmacen(almacenamientoLocal());
 let ajustes: Ajustes = cargarAjustes(almacen);
+// Los botones editados por el cuidador: el tablero se arma con ellos.
+const editorBotones = crearEditorBotones(almacen, () => dibujar());
+function ctxNav(): ContextoNav {
+  return { ...contextoNav(ajustes), vocabulario: editorBotones.vocabulario };
+}
 
 const tableroInicial = () => (ajustes.tablero === 'sino' ? 'sino' : 'inicio');
 let nav: EstadoNav = estadoInicial(tableroInicial());
-let vista: VistaArmada = armarVista(nav, contextoNav(ajustes));
+let vista: VistaArmada = armarVista(nav, ctxNav());
 let ocupadas: (number | null)[] = [];
 
 function nuevoSelector(): Selector<number> {
@@ -190,6 +196,7 @@ const voz = new ColaVoz(
 );
 
 // ---------- Preparación ----------
+
 const preparacion = crearPreparacion(almacen, ajustes, {
   alCambiarAjustes(nuevos) {
     const antes = ajustes;
@@ -242,7 +249,7 @@ document.addEventListener('click', desbloquearVoz, { once: true });
 
 // ---------- Tablero y navegación ----------
 function dibujar(): void {
-  vista = armarVista(nav, contextoNav(ajustes));
+  vista = armarVista(nav, ctxNav());
   ocupadas = ocupacion(vista.objetivos.map((o) => o.area));
   tablero.mostrar(vista);
 }
@@ -301,7 +308,7 @@ function seleccionar(indice: number, ahora: number): void {
   estado.elegido = indice;
   tablero.marcarElegido(indice);
   aprenderDeSeleccion(indice, ahora);
-  aplicar(elegir(nav, objetivo.id, ahora, contextoNav(ajustes)), ahora);
+  aplicar(elegir(nav, objetivo.id, ahora, ctxNav()), ahora);
 }
 
 /** Corta la selección en curso (pausa, calibración, cambio de modo). */
@@ -384,7 +391,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (nav.vista.tipo === 'descanso' && !estado.pausado) {
       const ahora = performance.now();
-      aplicar(elegir(nav, SEGUIR.id, ahora, contextoNav(ajustes)), ahora);
+      aplicar(elegir(nav, SEGUIR.id, ahora, ctxNav()), ahora);
     } else {
       alternarPausa();
     }

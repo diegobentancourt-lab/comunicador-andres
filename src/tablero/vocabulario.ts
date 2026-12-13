@@ -189,3 +189,34 @@ const OPCIONES_POR_ID: ReadonlyMap<string, Opcion> = new Map(
 export function buscarOpcion(id: string): Opcion | null {
   return OPCIONES_POR_ID.get(id) ?? null;
 }
+
+/** Las opciones fijas: las mismas en todas las vistas (la fila de arriba, Volver y Seguir). */
+export interface Fijas {
+  si: Opcion;
+  no: Opcion;
+  enfermera: Opcion;
+  urgente: Opcion;
+  volver: Opcion;
+  seguir: Opcion;
+}
+
+/** Todo lo que el tablero muestra: las pantallas y las fijas (con los cambios del cuidador, si hay). */
+export interface Vocabulario {
+  pantallas: Readonly<Record<IdPantalla, Pantalla>>;
+  fijas: Readonly<Fijas>;
+}
+
+/** El vocabulario original, sin cambios. */
+export const VOCABULARIO: Vocabulario = {
+  pantallas: PANTALLAS,
+  fijas: { si: SI, no: NO, enfermera: ENFERMERA, urgente: URGENTE, volver: VOLVER, seguir: SEGUIR },
+};
+
+/** Una opción de `v` por su id (incluye Seguir). */
+export function buscarEn(v: Vocabulario, id: string): Opcion | null {
+  if (id === v.fijas.seguir.id) return v.fijas.seguir;
+  for (const p of Object.values(v.pantallas)) {
+    for (const o of p.celdas) if (o.id === id) return o;
+  }
+  return null;
+}

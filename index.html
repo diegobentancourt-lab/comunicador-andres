@@ -99,6 +99,24 @@
         <p class="estado" id="estadoGuardado"></p>
       </section>
 
+      <section id="bloqueBotones">
+        <h2>Editar botones</h2>
+        <label class="fila"><span>Pantalla</span><select id="sEdPantalla"></select></label>
+        <label class="fila"><span>Botón</span><select id="sEdBoton"></select></label>
+        <label class="fila"><span>Texto del botón</span><input type="text" id="iEdEtiqueta" autocomplete="off"></label>
+        <label class="fila"><span>Lo que dice (vacío: el texto del botón)</span><input type="text" id="iEdFrase" autocomplete="off"></label>
+        <label class="fila"><span>Versión fuerte (vacío: ninguna)</span><input type="text" id="iEdFuerte" autocomplete="off"></label>
+        <label class="fila"><span>Dibujo (un emoji)</span><input type="text" id="iEdIcono" autocomplete="off"></label>
+        <p class="teclas">{o|a}: según el género («cansad{o|a}»).</p>
+        <p class="estado" id="notaEditor"></p>
+        <div class="botones">
+          <button type="button" id="bEdGuardar">Guardar</button>
+          <button type="button" id="bEdDeshacer">Deshacer cambios de este botón</button>
+          <button type="button" id="bEdOriginales">Volver a los originales</button>
+        </div>
+        <p class="estado" id="estadoEditor"></p>
+      </section>
+
       <section id="diag">
         <h2>Diagnóstico</h2>
         <span>Navegador: <b id="dNav">…</b></span>

@@ -14,7 +14,11 @@ export interface Almacen {
 export type Almacenamiento = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 /** Safari comparte un solo espacio para todos los archivos locales: por eso el prefijo. */
-export const CLAVES = { ajustes: 'comunicador.v2.ajustes', calibracion: 'comunicador.v2.calibracion' } as const;
+export const CLAVES = {
+  ajustes: 'comunicador.v2.ajustes',
+  calibracion: 'comunicador.v2.calibracion',
+  botones: 'comunicador.v2.botones',
+} as const;
 
 const CLAVE_PRUEBA = 'comunicador.v2.prueba';
 
