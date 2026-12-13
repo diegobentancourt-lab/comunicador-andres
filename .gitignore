@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-v3/
 .DS_Store
 .agentic/
 __pycache__/
