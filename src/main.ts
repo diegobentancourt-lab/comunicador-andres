@@ -42,7 +42,7 @@ const cPunto = $<HTMLInputElement>('cPunto');
 const cVideo = $<HTMLInputElement>('cVideo');
 const cMouse = $<HTMLInputElement>('cMouse');
 
-const selector = new SelectorDwell<HTMLElement>(Number(rDwell.value) * 1000);
+const selector = new SelectorDwell<HTMLElement>({ tiempoMs: Number(rDwell.value) * 1000, esperaMs: 1000, toleranciaMs: 300 });
 const filtro = new FiltroUnEuro();
 
 // Margen (px) para no soltar el botón que se está mirando por temblor en el borde.
@@ -143,7 +143,7 @@ function reiniciarObjetivo(): void {
 }
 rDwell.oninput = () => {
   $('tDwell').textContent = rDwell.value.replace('.', ',') + ' s';
-  selector.tiempoMs = Number(rDwell.value) * 1000;
+  selector.configurar({ tiempoMs: Number(rDwell.value) * 1000 });
 };
 cMouse.onchange = reiniciarObjetivo;
 cVideo.onchange = () => {
