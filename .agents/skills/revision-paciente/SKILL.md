@@ -19,8 +19,8 @@ The user (first, Andrés: aphasia and little movement after small strokes) under
 
 ## Targets
 
-- [ ] At most 6 selectable targets on the screen.
-- [ ] Each target is large (about a sixth of the screen or more) with clear space between targets.
+- [ ] At most 9 selectable targets on the screen.
+- [ ] Each target is large (about a ninth of the screen or more) with clear space between targets.
 - [ ] "Sí", "No" and the urgent phrases are reachable in one selection from this screen.
 
 ## Selection

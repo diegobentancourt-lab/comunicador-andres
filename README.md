@@ -16,10 +16,11 @@ npm run build   # genera dist/index.html, un solo archivo para llevar a la Mac v
 
 1. "Encender cámara" y aceptar el permiso.
 2. "Calibrar mirada": mirar cada punto azul sin mover la cabeza.
-3. Mirar un botón y sostener la mirada hasta que se llene la barra.
-4. Anotar lo que muestra la barra de diagnóstico (cuadros por segundo, precisión, voces).
+3. Mirar el punto sobre cada botón: la barra de diagnóstico muestra cuántos de los 5 se acertaron.
+4. Mirar uno de los 9 botones y sostener la mirada hasta que se llene la barra.
+5. Anotar lo que muestra la barra de diagnóstico (cuadros por segundo, precisión, voces).
 
-"Usar mouse en vez de mirada" sirve para probar sin cámara. La barra espaciadora pausa.
+"Usar mouse en vez de mirada" sirve para probar sin cámara. La barra espaciadora pausa. La tecla H oculta los controles para que los botones ocupen toda la pantalla.
 
 ## Para desarrollar
 

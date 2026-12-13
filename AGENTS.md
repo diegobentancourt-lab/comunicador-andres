@@ -211,7 +211,7 @@ A gaze-based communication tool. It was started for Andrés, who after several s
 ### User-facing rules (every screen change)
 
 - Calm: no animations, transitions, flashing or surprise sounds. Soft colours, high contrast text.
-- At most 6 targets on a screen, each large (roughly a sixth of the screen or more). Gaze from a webcam is imprecise.
+- At most 9 targets on a screen, each large (roughly a ninth of the screen or more). Gaze from a webcam is imprecise.
 - "Sí", "No" and urgent phrases (call the nurse, pain) stay reachable from every screen in one selection.
 - Dwell time and pause are adjustable; losing the face pauses selection and says so ("No veo la cara"). Never select while the face is lost.
 - After a selection, a cool-down so the same target does not fire twice.

@@ -4,12 +4,14 @@
 
 import './estilos.css';
 import {
-  ajustar, errorMedio, predecir, suavizar,
-  PUNTOS_CALIBRACION, PUNTOS_VALIDACION,
+  ajustar, depurar, errorMedio, predecir,
+  PUNTOS_CALIBRACION,
   type Modelo, type Muestra, type Punto,
 } from './mirada/calibracion';
 import { SelectorDwell } from './mirada/dwell';
-import { rasgosMirada, type PuntoCara } from './mirada/rasgos';
+import { FiltroUnEuro } from './mirada/filtro';
+import { dentro, objetivoConHisteresis } from './mirada/objetivo';
+import { parpadeando, rasgosMirada, type PuntoCara } from './mirada/rasgos';
 import { decir, vocesEnEspanol } from './voz';
 
 // Versión 0.10.21: la última que trae la variante sin SIMD, necesaria en Safari 15.
@@ -41,6 +43,12 @@ const cVideo = $<HTMLInputElement>('cVideo');
 const cMouse = $<HTMLInputElement>('cMouse');
 
 const selector = new SelectorDwell<HTMLElement>(Number(rDwell.value) * 1000);
+const filtro = new FiltroUnEuro();
+
+// Margen (px) para no soltar el botón que se está mirando por temblor en el borde.
+const MARGEN_HISTERESIS = 40;
+// Botones para medir la precisión: esquinas y centro de la grilla 3x3.
+const BOTONES_VALIDACION = [0, 2, 4, 6, 8];
 
 const estado = {
   landmarker: null as FaceLandmarker | null,
@@ -50,6 +58,8 @@ const estado = {
   modelo: null as Modelo | null,
   rasgos: null as number[] | null,
   suave: null as Punto | null,
+  /** Índice del botón que se está mirando (para la histéresis). */
+  objetivo: null as number | null,
   mouse: null as Punto | null,
   ultimoTiempoVideo: -1,
   muestras: null as number[][] | null,
@@ -128,6 +138,7 @@ function limpiarBotones(): void {
 }
 function reiniciarObjetivo(): void {
   selector.reiniciar();
+  estado.objetivo = null;
   limpiarBotones();
 }
 rDwell.oninput = () => {
@@ -151,6 +162,9 @@ document.addEventListener('keydown', (e) => {
     alternarPausa();
   }
   if (e.code === 'Escape' && estado.calibrando) cancelarCalibracion();
+  if (e.code === 'KeyH' && !e.metaKey && !e.ctrlKey && !e.altKey && (e.target as HTMLElement).tagName !== 'SELECT') {
+    alternarControles();
+  }
 });
 document.addEventListener('mousemove', (e) => {
   estado.mouse = { x: e.clientX, y: e.clientY };
@@ -161,6 +175,12 @@ function ajustarTablero(): void {
 }
 window.addEventListener('resize', ajustarTablero);
 ajustarTablero();
+function alternarControles(): void {
+  document.body.classList.toggle('sin-controles');
+  ajustarTablero();
+  reiniciarObjetivo();
+}
+$('bOcultar').onclick = alternarControles;
 
 // ---------- Cámara + MediaPipe ----------
 async function encenderCamara(): Promise<void> {
@@ -221,10 +241,13 @@ function procesarCuadro(ahora: number): void {
     estado.fpsDesde = ahora;
   }
   const cara = res.faceLandmarks?.[0];
+  // En un parpadeo el iris no se ve bien: se saltea el cuadro sin tocar la
+  // mirada ni las muestras (no cuenta como cara perdida).
+  if (cara && parpadeando(cara)) return;
   estado.rasgos = cara ? rasgosMirada(cara) : null;
   if (!estado.rasgos) return;
   if (estado.calibrando && estado.muestras) estado.muestras.push(estado.rasgos);
-  if (estado.modelo) estado.suave = suavizar(estado.suave, predecir(estado.modelo, estado.rasgos));
+  if (estado.modelo) estado.suave = filtro.filtrar(predecir(estado.modelo, estado.rasgos), t0);
 }
 
 // ---------- Calibración ----------
@@ -236,21 +259,20 @@ const esperar = (ms: number) =>
 
 class Cancelado extends Error {}
 
-async function recorrer(lista: ReadonlyArray<readonly [number, number]>, texto: string): Promise<Muestra[][]> {
+/** Muestra el punto azul en cada posición (px) y junta los rasgos mientras se lo mira. */
+async function recorrer(lista: Punto[], texto: string): Promise<Muestra[][]> {
   const blanco = $('blanco');
   $('calib').style.display = 'block';
   $('calibTexto').textContent = texto;
   const resultados: Muestra[][] = [];
-  for (const [fx, fy] of lista) {
-    const x = fx * window.innerWidth;
-    const y = fy * window.innerHeight;
+  for (const { x, y } of lista) {
     blanco.style.left = x + 'px';
     blanco.style.top = y + 'px';
     estado.muestras = null;
     await esperar(800); // tiempo para que los ojos lleguen al punto
     if (!estado.calibrando) throw new Cancelado();
     estado.muestras = [];
-    await esperar(1200);
+    await esperar(1500);
     if (!estado.calibrando) throw new Cancelado();
     resultados.push(estado.muestras.map((rasgos) => ({ rasgos, x, y })));
     estado.muestras = null;
@@ -262,6 +284,7 @@ function cancelarCalibracion(): void {
   estado.calibrando = false;
   estado.muestras = null;
   $('calib').style.display = 'none';
+  $('calib').classList.remove('transparente');
   setDiag('dEstado', 'calibración cancelada');
 }
 async function calibrar(): Promise<void> {
@@ -270,22 +293,19 @@ async function calibrar(): Promise<void> {
   pantallaCompleta();
   await esperar(400);
   try {
-    const puntos = await recorrer(PUNTOS_CALIBRACION, 'Mirá el punto azul sin mover la cabeza (Esc para cancelar)');
+    const enPantalla = PUNTOS_CALIBRACION.map(([fx, fy]) => ({ x: fx * window.innerWidth, y: fy * window.innerHeight }));
+    const puntos = (await recorrer(enPantalla, 'Mirá el punto azul sin mover la cabeza (Esc para cancelar)')).map((p) =>
+      depurar(p),
+    );
     const conDatos = puntos.filter((p) => p.length > 3).length;
     if (conDatos < 7) {
       setDiag('dEstado', `no se vio bien la cara en ${9 - conDatos} puntos: repetí con más luz de frente`, true);
       return;
     }
-    estado.modelo = ajustar(puntos.flat());
+    estado.modelo = ajustar(puntos.flat(), { cuadratico: true });
     estado.suave = null;
-    const validacion = await recorrer(PUNTOS_VALIDACION, 'Ahora unos puntos más para medir la precisión');
-    const error = errorMedio(estado.modelo, validacion.flat());
-    if (Number.isNaN(error)) {
-      setDiag('dPrec', 'no se pudo medir', true);
-    } else {
-      const pct = (100 * error) / window.innerWidth;
-      setDiag('dPrec', `error medio ${Math.round(error)} px (${pct.toFixed(0)}% del ancho)`, pct > 15);
-    }
+    filtro.reiniciar();
+    validarEnBotones(estado.modelo, await recorrerBotones());
     setDiag('dEstado', 'calibrado: mirá un botón y sostené la mirada');
     log('Calibrado ' + new Date().toLocaleTimeString('es-UY'));
   } catch (e) {
@@ -293,17 +313,50 @@ async function calibrar(): Promise<void> {
   } finally {
     estado.calibrando = false;
     $('calib').style.display = 'none';
+    $('calib').classList.remove('transparente');
+  }
+}
+
+/** Validación sobre el tablero real: el punto azul aparece en el centro de 5 botones. */
+async function recorrerBotones(): Promise<Muestra[][]> {
+  $('calib').classList.add('transparente');
+  const centros = BOTONES_VALIDACION.map((i) => {
+    const r = ops[i].getBoundingClientRect();
+    return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+  });
+  return recorrer(centros, 'Ahora mirá el punto sobre cada botón para medir la precisión');
+}
+
+/** Cuenta en cuántos botones cae el promedio de lo predicho, y el error medio en px. */
+function validarEnBotones(modelo: Modelo, validacion: Muestra[][]): void {
+  let aciertos = 0;
+  validacion.forEach((muestras, k) => {
+    if (!muestras.length) return;
+    let x = 0;
+    let y = 0;
+    for (const m of muestras) {
+      const p = predecir(modelo, m.rasgos);
+      x += p.x;
+      y += p.y;
+    }
+    const promedio = { x: x / muestras.length, y: y / muestras.length };
+    if (dentro(promedio, ops[BOTONES_VALIDACION[k]].getBoundingClientRect())) aciertos++;
+  });
+  const total = BOTONES_VALIDACION.length;
+  const error = errorMedio(modelo, validacion.flat());
+  if (Number.isNaN(error)) {
+    setDiag('dPrec', 'no se pudo medir', true);
+  } else {
+    setDiag('dPrec', `aciertos ${aciertos}/${total} · error medio ${Math.round(error)} px`, aciertos < total - 1);
   }
 }
 $('bCalibrar').onclick = () => void calibrar();
 
 // ---------- Selección ----------
-function botonEn(p: Punto): HTMLElement | null {
-  for (const op of ops) {
-    const r = op.getBoundingClientRect();
-    if (p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return op;
-  }
-  return null;
+function botonEn(p: Punto | null): HTMLElement | null {
+  const rects = ops.map((op) => op.getBoundingClientRect());
+  estado.objetivo = objetivoConHisteresis(p, rects, estado.objetivo, MARGEN_HISTERESIS);
+  return estado.objetivo === null ? null : ops[estado.objetivo];
 }
 function seleccionar(op: HTMLElement): void {
   for (const o of ops) o.classList.remove('elegido');
@@ -339,7 +392,7 @@ function ciclo(ahora: number): void {
   }
 
   if (!estado.pausado && !estado.calibrando) {
-    const r = selector.actualizar(mirada ? botonEn(mirada) : null, ahora);
+    const r = selector.actualizar(botonEn(mirada), ahora);
     limpiarBotones();
     if (r.objetivo && !r.elegido) {
       r.objetivo.classList.add('mirando');

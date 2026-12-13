@@ -24,13 +24,13 @@
   #diag .bad { color: #9a2b1f; }
   #board {
     position: absolute; left: 0; right: 0; bottom: 0;
-    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr);
-    gap: 28px; padding: 28px;
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+    gap: 20px; padding: 20px;
   }
   .op {
     position: relative; display: flex; align-items: center; justify-content: center;
     text-align: center; padding: 12px;
-    font-size: clamp(26px, 4.2vw, 54px); font-weight: 600; line-height: 1.15;
+    font-size: clamp(24px, 3.6vw, 48px); font-weight: 600; line-height: 1.15;
     background: #fffdf8; border: 3px solid #b9b09c; border-radius: 22px; color: #222;
     user-select: none; overflow: hidden;
   }
@@ -69,4 +69,7 @@
     position: absolute; left: 0; right: 0; top: 50%; margin-top: 70px;
     text-align: center; font-size: 22px; color: #555;
   }
+  /* Controles ocultos (tecla H): el tablero usa todo el alto. */
+  body.sin-controles #panel, body.sin-controles #diag { display: none; }
+  #calib.transparente { background: transparent; }
   #log { font-size: 13px; color: #555; }

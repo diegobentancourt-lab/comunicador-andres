@@ -23,7 +23,7 @@ Vite + TypeScript sin framework, MediaPipe Face Landmarker 0.10.21 (iris) con ca
 
 | Fase | Qué incluye | Terminada cuando |
 |------|-------------|------------------|
-| 0. Prueba en las dos Macs | Página con cámara, calibración, 6 botones, dwell, voz y barra de diagnóstico | En la Mac vieja: ≥ 15 cuadros por segundo, voces en español disponibles, error de calibración que permita elegir entre 6 botones |
+| 0. Prueba en las dos Macs | Página con cámara, calibración, 9 botones (3x3), dwell, voz y barra de diagnóstico | En la Mac vieja: ≥ 15 cuadros por segundo, voces en español disponibles, precisión que permita elegir entre 9 botones (aciertos 5/5 en la validación) |
 | 1. Sí, no y urgencias | Pantalla principal con sí, no y frases urgentes siempre visibles; pausa y ajuste de dwell elegibles con la mirada; guardar calibración y ajustes | Responde sí/no y pide ayuda sin asistencia |
 | 2. Categorías | Cuerpo, personas, necesidades, sentimientos, con vocabulario clínico; navegación de dos niveles como máximo | Llega a una frase común en 3 selecciones o menos |
 | 3. Frases sugeridas | Elige 2 o 3 palabras clave y la app propone frases completas para confirmar; primero con plantillas locales | Arma frases nuevas que él confirma |
@@ -32,10 +32,16 @@ Vite + TypeScript sin framework, MediaPipe Face Landmarker 0.10.21 (iris) con ca
 
 | Fase | Estado | Notas |
 |------|--------|-------|
-| 0 | En curso | Página lista; falta probar en la Mac vieja |
+| 0 | En curso | Primer prototipo con 6 botones funcionó. Ahora 9 botones y más precisión (rasgos más estables, filtro One Euro, calibración cuadrática, histéresis, se saltean parpadeos); falta probar en la Mac vieja |
 | 1 | Pendiente | |
 | 2 | Pendiente | |
 | 3 | Pendiente | Decidir si se usa un modelo de lenguaje en línea (privacidad) |
+
+## Ideas para fases siguientes (pedidas por Diego, sin implementar)
+
+- Confirmar después de una frase: botones Sí / No, o un sí dicho por la persona o algún sonido (puede decir alguna palabra).
+- Segundas opciones: "Tengo dolor" → dónde; "Llamen a la enfermera" → para qué; "Gracias" → "Te quiero mucho", "Gracias por ayudarme", etc.
+- Intensificar mirando de nuevo: "Gracias" y otra vez "Gracias" → "Muchísimas gracias".
 
 ## Riesgos
 
