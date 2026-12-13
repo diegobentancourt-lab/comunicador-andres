@@ -105,6 +105,7 @@
   body.descanso .objetivo .picto { opacity: 0.55; filter: grayscale(0.6); }
   body.descanso .objetivo .picto.flechita { color: #c9d0d7; }
   body.descanso .objetivo .flecha { color: #8a96a3; }
+  body.descanso #aviso { background: #3b4651; border-color: #5b6875; color: #e8eaed; }
 
   #punto {
     position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px;
