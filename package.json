@@ -1,0 +1,23 @@
+{
+  "name": "comunicador-andres",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "vite": "8.4.2",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2"
+  }
+}

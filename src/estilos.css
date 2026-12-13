@@ -1,0 +1,72 @@
+/* Calma: colores suaves, sin animaciones ni transiciones. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+    background: #f4f1ea; color: #222; overflow: hidden;
+  }
+  #panel {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 10px 14px; background: #e8e3d8; border-bottom: 1px solid #cfc8b8;
+    font-size: 15px;
+  }
+  #panel button, #panel select {
+    font-size: 15px; padding: 7px 12px; border-radius: 8px;
+    border: 1px solid #a89f8c; background: #fff; color: #222; cursor: pointer;
+  }
+  #panel button:disabled { opacity: 0.5; cursor: default; }
+  #panel label { display: flex; align-items: center; gap: 6px; }
+  #diag {
+    display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 6px 14px;
+    font-size: 13px; color: #555; background: #efebe2; border-bottom: 1px solid #ddd6c7;
+  }
+  #diag b { color: #222; font-weight: 600; }
+  #diag .bad { color: #9a2b1f; }
+  #board {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr);
+    gap: 28px; padding: 28px;
+  }
+  .op {
+    position: relative; display: flex; align-items: center; justify-content: center;
+    text-align: center; padding: 12px;
+    font-size: clamp(26px, 4.2vw, 54px); font-weight: 600; line-height: 1.15;
+    background: #fffdf8; border: 3px solid #b9b09c; border-radius: 22px; color: #222;
+    user-select: none; overflow: hidden;
+  }
+  .op.si { background: #eaf3e6; border-color: #8fae84; }
+  .op.no { background: #f6e9e6; border-color: #c19a92; }
+  .op.urg { background: #fbf1dc; border-color: #c9a75b; }
+  .op .bar {
+    position: absolute; left: 0; bottom: 0; height: 14px; width: 0;
+    background: #5d7f9e;
+  }
+  .op.mirando { border-color: #5d7f9e; border-width: 6px; }
+  .op.elegido { background: #d9e6f2; border-color: #3f6487; border-width: 6px; }
+  #punto {
+    position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+    border-radius: 50%; border: 3px solid #3f6487; background: rgba(93,127,158,0.25);
+    pointer-events: none; display: none; z-index: 20;
+  }
+  #video {
+    position: fixed; right: 12px; bottom: 12px; width: 160px; z-index: 15;
+    transform: scaleX(-1); border-radius: 8px; border: 1px solid #a89f8c; background: #000;
+    display: none;
+  }
+  #aviso {
+    position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%);
+    background: #fffdf8; border: 2px solid #b9b09c; border-radius: 16px;
+    padding: 18px 28px; font-size: 26px; z-index: 25; display: none; text-align: center;
+  }
+  #calib {
+    position: fixed; inset: 0; background: #f4f1ea; z-index: 30; display: none;
+  }
+  #calib .blanco {
+    position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+    border-radius: 50%; background: #3f6487; border: 8px solid #c9d7e4;
+  }
+  #calib .texto {
+    position: absolute; left: 0; right: 0; top: 50%; margin-top: 70px;
+    text-align: center; font-size: 22px; color: #555;
+  }
+  #log { font-size: 13px; color: #555; }

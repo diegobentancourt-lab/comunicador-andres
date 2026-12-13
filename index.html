@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prueba de mirada · fase 0</title>
+</head>
+<body>
+
+<div id="panel">
+  <button id="bCamara">1. Encender cámara</button>
+  <button id="bCalibrar" disabled>2. Calibrar mirada</button>
+  <label><input type="checkbox" id="cMouse"> Usar mouse en vez de mirada</label>
+  <label>Tiempo de mirada <input type="range" id="rDwell" min="0.6" max="3" step="0.1" value="1.5"> <span id="tDwell">1,5 s</span></label>
+  <button id="bPausa">Pausa (barra espaciadora)</button>
+  <label>Voz <select id="sVoz"></select></label>
+  <button id="bVoz">Probar voz</button>
+  <label><input type="checkbox" id="cPunto" checked> Mostrar punto</label>
+  <label><input type="checkbox" id="cVideo" checked> Mostrar cámara</label>
+  <button id="bPantalla">Pantalla completa</button>
+</div>
+
+<div id="diag">
+  <span>Navegador: <b id="dNav">…</b></span>
+  <span>WebAssembly SIMD: <b id="dSimd">…</b></span>
+  <span>Estado: <b id="dEstado">esperando</b></span>
+  <span>Cuadros por segundo: <b id="dFps">–</b></span>
+  <span>ms por cuadro: <b id="dMs">–</b></span>
+  <span>Precisión: <b id="dPrec">sin calibrar</b></span>
+  <span>Voces en español: <b id="dVoces">…</b></span>
+  <span id="log"></span>
+</div>
+
+<div id="board">
+  <div class="op si" data-frase="Sí">Sí<div class="bar"></div></div>
+  <div class="op" data-frase="Tengo sed">Tengo sed<div class="bar"></div></div>
+  <div class="op urg" data-frase="Llamen a la enfermera, por favor">Llamen a la enfermera<div class="bar"></div></div>
+  <div class="op no" data-frase="No">No<div class="bar"></div></div>
+  <div class="op" data-frase="Tengo dolor">Tengo dolor<div class="bar"></div></div>
+  <div class="op" data-frase="Gracias">Gracias<div class="bar"></div></div>
+</div>
+
+<div id="punto"></div>
+<video id="video" playsinline muted></video>
+<canvas id="lienzo" width="1" height="1" style="display:none"></canvas>
+<div id="aviso"></div>
+<div id="calib"><div class="blanco" id="blanco"></div><div class="texto" id="calibTexto"></div></div>
+
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

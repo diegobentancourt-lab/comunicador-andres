@@ -1,0 +1,32 @@
+---
+description: Stack conventions for web-ts (Vite + TypeScript, targets Safari 15 on an Intel Mac with macOS 12)
+alwaysApply: true
+---
+
+# Stack (`web-ts`)
+
+## Commands
+
+- Test: `npm test`
+- Lint: `npm run lint`
+- Type check: `npm run typecheck`
+- Dev: `npm run dev`
+- Build: `npm run build` (outputs one file, `dist/index.html`)
+
+## Layout
+
+- Source: `src/` (gaze logic in `src/mirada/`)
+- Tests: `src/**/*.test.ts`
+
+## Do
+
+- Keep code working in Safari 15 and Firefox on macOS 12 (Intel, 2016). Check the build target before using a newer API.
+- Keep MediaPipe tasks-vision at 0.10.21 unless the old Mac has been checked with a newer one.
+- Put logic in small pure modules with Vitest tests.
+
+## Don't
+
+- Add frameworks or heavy dependencies without a plan that measures fps on the old Mac.
+- Add animations, transitions or surprise sounds.
+- Send camera frames or any user data off the device.
+- Commit `.env` or secrets.
