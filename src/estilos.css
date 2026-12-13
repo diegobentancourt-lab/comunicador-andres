@@ -55,14 +55,17 @@
   }
   .objetivo .etiqueta { max-width: 100%; overflow-wrap: break-word; }
   .objetivo.alta .etiqueta { font-size: 1.4em; }
-  /* Pictograma arriba de la etiqueta: 1,3 veces la letra (la figura del cuerpo, la misma altura). */
+  /* Pictograma arriba de la etiqueta: un emoji de 1,3 veces la letra. */
   .objetivo .picto {
     display: block; flex: 0 0 auto; margin-bottom: 0.12em;
     font-size: 1.3em; line-height: 1; font-weight: 400;
     font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   }
-  .objetivo svg.picto { width: 0.8333em; height: 1em; }
-  .objetivo .picto.flechita { font-size: 1.6em; line-height: 0.85; font-weight: 700; color: #4a5560; }
+  /* La figura del cuerpo es angosta: va más alta que un emoji (2,2 veces la letra) para verse
+     del mismo tamaño. ui/tablero.ts le deja lugar al calcular la letra. */
+  .objetivo svg.picto.cuerpo { font-size: 1em; width: 1.8333em; height: 2.2em; margin-bottom: 0.15em; }
+  /* Flechas de Volver y Seguir: gruesas, gris oscuro, del tamaño de un emoji. */
+  .objetivo svg.picto.flechita { font-size: 1em; width: 1.7em; height: 1.3em; margin-bottom: 0.15em; color: #4a5560; }
   .objetivo.alta .picto { font-size: 3em; }
   /* Abre otra pantalla: flecha apagada al borde derecho; el contenido queda centrado. */
   .objetivo.con-flecha { padding-left: 1.3em; padding-right: 1.3em; }

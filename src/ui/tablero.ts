@@ -28,9 +28,12 @@ export interface Tablero {
 
 /**
  * Tamaño de letra del tablero según la celda: entran el pictograma (1,3 letras)
- * y la etiqueta en dos líneas sin desbordar.
+ * y la etiqueta en dos líneas sin desbordar. Si la vista tiene una figura del
+ * cuerpo (2,2 letras de alto), se le suma lo que tiene de más.
  */
-const LETRA = { minimo: 16, maximo: 46, altoEnLetras: 3.9, altoFijoPx: 36, anchoEnLetras: 9, anchoFijoPx: 24 };
+const LETRA = {
+  minimo: 16, maximo: 46, altoEnLetras: 3.9, extraCuerpoEnLetras: 0.9, altoFijoPx: 36, anchoEnLetras: 9, anchoFijoPx: 24,
+};
 
 const ubicar = (el: HTMLElement, a: Area) => {
   el.style.gridRow = `${a.fila + 1} / span ${a.filas}`;
@@ -51,6 +54,7 @@ export function crearTablero(contenedor: HTMLElement, cabecera: ElementosEncabez
   let pintado: number | null = null;
   let barraPintada = '';
   let elegido: number | null = null;
+  let conCuerpo = false;
   const escrito = new Map<HTMLElement, string>();
 
   const escribir = (el: HTMLElement, texto: string) => {
@@ -70,8 +74,9 @@ export function crearTablero(contenedor: HTMLElement, cabecera: ElementosEncabez
     const alto = rects[comun].bottom - rects[comun].top;
     const ancho = rects[comun].right - rects[comun].left;
     if (alto <= 0 || ancho <= 0) return;
+    const altoEnLetras = LETRA.altoEnLetras + (conCuerpo ? LETRA.extraCuerpoEnLetras : 0);
     const letra = Math.min(
-      (alto - LETRA.altoFijoPx) / LETRA.altoEnLetras,
+      (alto - LETRA.altoFijoPx) / altoEnLetras,
       (ancho - LETRA.anchoFijoPx) / LETRA.anchoEnLetras,
       LETRA.maximo,
     );
@@ -89,6 +94,7 @@ export function crearTablero(contenedor: HTMLElement, cabecera: ElementosEncabez
       pintado = null;
       barraPintada = '';
       elegido = null;
+      conCuerpo = v.objetivos.some((o) => o.cuerpo !== undefined);
       for (const o of v.objetivos) {
         const celda = div(`objetivo ${o.clase}`);
         ubicar(celda, o.area);
