@@ -3,7 +3,7 @@ import {
   armarVista, elegir, estadoInicial, vencer,
   type Area, type ContextoNav, type Efecto, type EstadoNav,
 } from './navegacion';
-import { TEXTOS, type IdPantalla } from './vocabulario';
+import { ENFERMERA, NO, PANTALLAS, SI, TEXTOS, URGENTE, type IdPantalla } from './vocabulario';
 
 const CTX: ContextoNav = {
   confirmacion: 'despues', reforzar: true, genero: 'masculino', ventanaReforzarMs: 5000, plazoConfirmarMs: 15000,
@@ -301,9 +301,12 @@ describe('navegación: vistas armadas', () => {
     expect(v.titulo).toBe(TEXTOS.confirmarDespues);
     expect(v.tono).toBe('normal');
     expect(v.objetivos).toEqual([
-      { id: 'si', etiqueta: 'Sí', clase: 'si', area: area(0, 0, 3), mirada: 'normal' },
-      { id: 'enfermera', etiqueta: 'Llamen a la enfermera', clase: 'urgente', area: area(0, 1), mirada: 'normal' },
-      { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2, 3), mirada: 'normal' },
+      { id: 'si', etiqueta: 'Sí', clase: 'si', area: area(0, 0, 3), mirada: 'normal', icono: SI.icono, flecha: false },
+      {
+        id: 'enfermera', etiqueta: 'Llamen a la enfermera', clase: 'urgente', area: area(0, 1), mirada: 'normal',
+        icono: ENFERMERA.icono, flecha: true,
+      },
+      { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2, 3), mirada: 'normal', icono: NO.icono, flecha: false },
     ]);
     expect(v.texto).toEqual({ principal: 'Tengo dolor', area: area(1, 1, 2) });
     expect(v.texto).not.toHaveProperty('ayuda');
@@ -322,11 +325,48 @@ describe('navegación: vistas armadas', () => {
     expect(v.tono).toBe('descanso');
     expect(v.texto).toBeNull();
     expect(v.objetivos).toEqual([
-      { id: 'si', etiqueta: 'Sí', clase: 'si', area: area(0, 0), mirada: 'larga' },
-      { id: 'enfermera', etiqueta: 'Llamen a la enfermera', clase: 'urgente', area: area(0, 1), mirada: 'larga' },
-      { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2), mirada: 'larga' },
-      { id: 'seguir', etiqueta: 'Seguir', clase: 'volver', area: area(1, 1), mirada: 'larga' },
+      { id: 'si', etiqueta: 'Sí', clase: 'si', area: area(0, 0), mirada: 'larga', icono: SI.icono, flecha: false },
+      {
+        id: 'enfermera', etiqueta: 'Llamen a la enfermera', clase: 'urgente', area: area(0, 1), mirada: 'larga',
+        icono: ENFERMERA.icono, flecha: true,
+      },
+      { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2), mirada: 'larga', icono: NO.icono, flecha: false },
+      { id: 'seguir', etiqueta: 'Seguir', clase: 'volver', area: area(1, 1), mirada: 'larga', icono: '→', flecha: false },
     ]);
+  });
+
+  it('V4: cada objetivo lleva el pictograma de su opción y flecha si abre otra pantalla', () => {
+    const inicio = armarVista(estadoInicial(), CTX);
+    expect(inicio.objetivos.map((o) => o.icono)).toEqual(PANTALLAS.inicio.celdas.map((o) => o.icono));
+    // Abren otra pantalla: la enfermera, las frases con "abre" y las categorías.
+    expect(inicio.objetivos.filter((o) => o.flecha).map((o) => o.id)).toEqual(
+      ['enfermera', 'dolor', 'sed', 'necesito', 'siento', 'gracias', 'responder'],
+    );
+    const dolor = armarVista(enPantalla('dolor'), CTX);
+    expect(dolor.objetivos.filter((o) => o.flecha).map((o) => o.id)).toEqual(['enfermera']);
+    expect(dolor.objetivos[4]).toMatchObject({ id: 'dolor-cabeza', cuerpo: 'cabeza' });
+    expect(dolor.objetivos[4]).not.toHaveProperty('icono');
+    expect(dolor.objetivos[6]).toMatchObject({ id: 'volver', icono: '←', flecha: false });
+    // En la pantalla de la enfermera, "¡Es urgente!" no abre nada.
+    expect(armarVista(enPantalla('enfermera'), CTX).objetivos[1]).toMatchObject({ id: 'urgente', icono: URGENTE.icono, flecha: false });
+  });
+
+  it('V4: con el refuerzo cambia la etiqueta pero no el pictograma', () => {
+    const normal = armarVista(enPantalla('dolor'), CTX).objetivos[4];
+    const reforzada = armarVista(enPantalla('dolor', { opcionId: 'dolor-cabeza', hasta: 6000 }), CTX).objetivos[4];
+    expect(reforzada.etiqueta).toBe('Me duele mucho la cabeza');
+    expect(reforzada).toEqual({ ...normal, etiqueta: 'Me duele mucho la cabeza' });
+    const si = armarVista(enPantalla('sed', { opcionId: 'si', hasta: 6000 }), CTX).objetivos[0];
+    expect(si).toMatchObject({ etiqueta: '¡Sí, seguro!', icono: SI.icono });
+  });
+
+  it('V4: los pictogramas nunca se dicen', () => {
+    const pictos = new Set(Object.values(PANTALLAS).flatMap((p) => p.celdas.map((o) => o.icono)).filter(Boolean));
+    const dicho = [
+      ...recorrer(['dolor', 'si', 'dolor-mucho', 'dolor-mucho', 'volver', 'gracias', 'gracias-muchas']).dicho,
+      ...recorrer(['enfermera', 'urgente', 'enf-aire']).dicho,
+    ];
+    for (const texto of dicho) for (const p of pictos) expect(texto).not.toContain(p);
   });
 });
 

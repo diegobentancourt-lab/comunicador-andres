@@ -5,6 +5,7 @@
 
 import type { Rect } from '../mirada/objetivo';
 import type { Area, VistaArmada } from '../tablero/navegacion';
+import { crearPictograma } from './pictogramas';
 
 export interface ElementosEncabezado {
   titulo: HTMLElement;
@@ -25,7 +26,10 @@ export interface Tablero {
   encabezado(e: { ultima?: string; estado?: string }): void;
 }
 
-/** Tamaño de letra del tablero según la celda: entra el texto en dos líneas sin desbordar. */
+/**
+ * Tamaño de letra del tablero según la celda: entran el pictograma (1,3 letras)
+ * y la etiqueta en dos líneas sin desbordar.
+ */
 const LETRA = { minimo: 16, maximo: 46, altoEnLetras: 3.9, altoFijoPx: 36, anchoEnLetras: 9, anchoFijoPx: 24 };
 
 const ubicar = (el: HTMLElement, a: Area) => {
@@ -91,8 +95,19 @@ export function crearTablero(contenedor: HTMLElement, cabecera: ElementosEncabez
         if (o.area.filas === 1 && o.area.columnas === 1) celda.dataset.comun = '1';
         if (o.area.filas > 1) celda.classList.add('alta');
         const contenido = div('contenido');
+        const picto = crearPictograma(o);
+        if (picto) contenido.appendChild(picto);
         contenido.appendChild(div('etiqueta', o.etiqueta));
         celda.appendChild(contenido);
+        if (o.flecha) {
+          // Abre otra pantalla: flecha de texto al borde derecho, apagada.
+          celda.classList.add('con-flecha');
+          const flecha = document.createElement('span');
+          flecha.className = 'flecha';
+          flecha.setAttribute('aria-hidden', 'true');
+          flecha.textContent = '\u2192';
+          celda.appendChild(flecha);
+        }
         const barra = div('bar');
         celda.appendChild(barra);
         contenedor.appendChild(celda);

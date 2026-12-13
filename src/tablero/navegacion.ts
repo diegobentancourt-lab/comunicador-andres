@@ -4,7 +4,7 @@
 
 import {
   buscarOpcion, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, TEXTOS, URGENTE,
-  type Genero, type IdPantalla, type Opcion,
+  type Genero, type IdPantalla, type Opcion, type ZonaCuerpo,
 } from './vocabulario';
 
 export type ModoConfirmacion = 'despues' | 'antes' | 'no';
@@ -54,6 +54,11 @@ export interface ObjetivoVista {
   clase: ClaseObjetivo;
   area: Area;
   mirada: 'normal' | 'larga';
+  /** Pictograma de la opción (uno de los dos); no cambia con el refuerzo y nunca se dice. */
+  icono?: string;
+  cuerpo?: ZonaCuerpo;
+  /** Abre otra pantalla: se marca con una flecha. */
+  flecha: boolean;
 }
 
 export interface VistaArmada {
@@ -119,6 +124,8 @@ export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
     clase: opcion.estilo ?? opcion.tipo,
     area,
     mirada,
+    ...(opcion.cuerpo !== undefined ? { cuerpo: opcion.cuerpo } : { icono: opcion.icono }),
+    flecha: opcion.abre !== undefined || opcion.tipo === 'categoria',
   }));
   if (v.tipo === 'tablero') return { titulo: PANTALLAS[v.pantalla].titulo, objetivos, tono: 'normal', texto: null };
   if (v.tipo === 'descanso') return { titulo: TEXTOS.descanso, objetivos, tono: 'descanso', texto: null };

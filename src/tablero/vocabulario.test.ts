@@ -143,6 +143,34 @@ describe('vocabulario: invariantes', () => {
       if (o.tipo === 'frase') expect(o.etiqueta.endsWith('…')).toBe(false);
     }
   });
+
+  it('I12: cada opción (también Seguir y "¡Es urgente!") tiene exactamente un pictograma: icono o cuerpo', () => {
+    const opciones = todasLasOpciones();
+    expect(opciones).toContain(SEGUIR);
+    expect(opciones).toContain(URGENTE);
+    for (const o of opciones) {
+      const conIcono = typeof o.icono === 'string' && o.icono.trim() !== '';
+      const conCuerpo = o.cuerpo !== undefined;
+      expect(conIcono !== conCuerpo, `${o.id}: icono ${String(o.icono)} · cuerpo ${String(o.cuerpo)}`).toBe(true);
+      if (o.icono !== undefined) expect(conIcono, `${o.id}: icono vacío`).toBe(true);
+    }
+  });
+
+  it('I13: dentro de cada pantalla los pictogramas no se repiten', () => {
+    for (const p of PANTALLAS_LISTA) {
+      const pictos = p.celdas.map((o) => o.icono ?? `cuerpo:${String(o.cuerpo)}`);
+      expect(new Set(pictos).size, `${p.id}: ${pictos.join(' ')}`).toBe(pictos.length);
+    }
+  });
+
+  it('los pictogramas nunca forman parte de lo que se ve escrito ni de lo que se dice', () => {
+    for (const o of todasLasOpciones()) {
+      if (o.icono === undefined) continue;
+      for (const texto of [o.etiqueta, o.frase, o.fuerte]) {
+        if (texto !== undefined) expect(texto).not.toContain(o.icono);
+      }
+    }
+  });
 });
 
 describe('vocabulario: funciones', () => {

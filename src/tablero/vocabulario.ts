@@ -6,6 +6,8 @@
 
 export type Genero = 'masculino' | 'femenino';
 export type IdPantalla = 'inicio' | 'dolor' | 'enfermera' | 'sed' | 'necesito' | 'siento' | 'gracias' | 'responder';
+/** Zona marcada en la figura del cuerpo (la espalda se ve de atrás). */
+export type ZonaCuerpo = 'cabeza' | 'espalda' | 'panza' | 'pecho';
 
 export interface Opcion {
   id: string;
@@ -25,6 +27,15 @@ export interface Opcion {
   /** Es la versión fuerte de la opción con este id, que abre esta pantalla desde la misma celda. */
   refuerzaA?: string;
   estilo?: 'si' | 'no' | 'urgente';
+  /**
+   * Pictograma: cada opción tiene exactamente uno de los dos, `icono` (un emoji
+   * o una flecha de texto) o `cuerpo` (una figura con la zona marcada). Se ve
+   * arriba de la etiqueta y nunca se dice.
+   * Solo emoji de Unicode Emoji 12.0 o anterior: la Mac vieja puede tener
+   * macOS 10.15, que no dibuja los más nuevos.
+   */
+  icono?: string;
+  cuerpo?: ZonaCuerpo;
 }
 
 export interface Pantalla {
@@ -37,94 +48,97 @@ export interface Pantalla {
 /** "Volver" va siempre abajo a la izquierda. */
 export const CELDA_VOLVER = 6;
 
-export const SI: Opcion = { id: 'si', etiqueta: 'Sí', tipo: 'frase', fuerte: '¡Sí, seguro!', estilo: 'si' };
-export const NO: Opcion = { id: 'no', etiqueta: 'No', tipo: 'frase', fuerte: '¡No, para nada!', estilo: 'no' };
+export const SI: Opcion = { id: 'si', etiqueta: 'Sí', tipo: 'frase', fuerte: '¡Sí, seguro!', estilo: 'si', icono: '👍' };
+export const NO: Opcion = { id: 'no', etiqueta: 'No', tipo: 'frase', fuerte: '¡No, para nada!', estilo: 'no', icono: '👎' };
 export const ENFERMERA: Opcion = {
   id: 'enfermera', etiqueta: 'Llamen a la enfermera', frase: 'Llamen a la enfermera, por favor',
-  tipo: 'frase', urgente: true, confirmar: true, abre: 'enfermera', estilo: 'urgente',
+  tipo: 'frase', urgente: true, confirmar: true, abre: 'enfermera', estilo: 'urgente', icono: '👩‍⚕️',
 };
 export const URGENTE: Opcion = {
   id: 'urgente', etiqueta: '¡Es urgente!', frase: '¡Es urgente! Vengan rápido, por favor',
-  tipo: 'frase', urgente: true, refuerzaA: 'enfermera', estilo: 'urgente',
+  tipo: 'frase', urgente: true, refuerzaA: 'enfermera', estilo: 'urgente', icono: '🚨',
 };
-export const VOLVER: Opcion = { id: 'volver', etiqueta: 'Volver', tipo: 'volver' };
-export const SEGUIR: Opcion = { id: 'seguir', etiqueta: 'Seguir', tipo: 'volver' };
+// Volver y Seguir llevan flechas de texto (U+2190 y U+2192), no emoji.
+export const VOLVER: Opcion = { id: 'volver', etiqueta: 'Volver', tipo: 'volver', icono: '←' };
+export const SEGUIR: Opcion = { id: 'seguir', etiqueta: 'Seguir', tipo: 'volver', icono: '→' };
 
 const f = (id: string, etiqueta: string, extra: Partial<Opcion> = {}): Opcion => ({ id, etiqueta, tipo: 'frase', ...extra });
-const cat = (id: string, etiqueta: string, abre: IdPantalla): Opcion => ({ id, etiqueta, tipo: 'categoria', abre });
+const cat = (id: string, etiqueta: string, abre: IdPantalla, icono: string): Opcion => ({
+  id, etiqueta, tipo: 'categoria', abre, icono,
+});
 
 export const PANTALLAS: Readonly<Record<IdPantalla, Pantalla>> = {
   inicio: { id: 'inicio', titulo: 'Inicio', celdas: [
     SI, ENFERMERA, NO,
-    f('dolor', 'Tengo dolor', { confirmar: true, abre: 'dolor' }),
-    f('sed', 'Tengo sed', { abre: 'sed' }),
-    cat('necesito', 'Necesito…', 'necesito'),
-    cat('siento', 'Me siento…', 'siento'),
-    f('gracias', 'Gracias', { abre: 'gracias' }),
-    cat('responder', 'Responder…', 'responder'),
+    f('dolor', 'Tengo dolor', { icono: '😣', confirmar: true, abre: 'dolor' }),
+    f('sed', 'Tengo sed', { icono: '💧', abre: 'sed' }),
+    cat('necesito', 'Necesito…', 'necesito', '🙋'),
+    cat('siento', 'Me siento…', 'siento', '🙂'),
+    f('gracias', 'Gracias', { icono: '🙏', abre: 'gracias' }),
+    cat('responder', 'Responder…', 'responder', '💬'),
   ] },
   dolor: { id: 'dolor', titulo: '¿Dónde te duele?', celdas: [
     SI, ENFERMERA, NO,
-    f('dolor-mucho', 'Me duele mucho', { refuerzaA: 'dolor', fuerte: 'Me duele muchísimo' }),
-    f('dolor-cabeza', 'Me duele la cabeza', { fuerte: 'Me duele mucho la cabeza' }),
-    f('dolor-espalda', 'Me duele la espalda', { fuerte: 'Me duele mucho la espalda' }),
+    f('dolor-mucho', 'Me duele mucho', { icono: '😫', refuerzaA: 'dolor', fuerte: 'Me duele muchísimo' }),
+    f('dolor-cabeza', 'Me duele la cabeza', { cuerpo: 'cabeza', fuerte: 'Me duele mucho la cabeza' }),
+    f('dolor-espalda', 'Me duele la espalda', { cuerpo: 'espalda', fuerte: 'Me duele mucho la espalda' }),
     VOLVER,
-    f('dolor-panza', 'Me duele la panza', { fuerte: 'Me duele mucho la panza' }),
-    f('dolor-pecho', 'Me duele el pecho', { urgente: true, estilo: 'urgente', fuerte: 'Me duele mucho el pecho' }),
+    f('dolor-panza', 'Me duele la panza', { cuerpo: 'panza', fuerte: 'Me duele mucho la panza' }),
+    f('dolor-pecho', 'Me duele el pecho', { cuerpo: 'pecho', urgente: true, estilo: 'urgente', fuerte: 'Me duele mucho el pecho' }),
   ] },
   enfermera: { id: 'enfermera', titulo: 'Enfermera: ¿para qué?', celdas: [
     SI, URGENTE, NO,
-    f('enf-dolor', 'Tengo dolor', { fuerte: 'Me duele mucho' }),
-    f('enf-bano', 'Necesito ir al baño', { fuerte: 'Necesito ir al baño ya' }),
-    f('enf-mal', 'Me siento mal', { fuerte: 'Me siento muy mal' }),
+    f('enf-dolor', 'Tengo dolor', { icono: '😣', fuerte: 'Me duele mucho' }),
+    f('enf-bano', 'Necesito ir al baño', { icono: '🚽', fuerte: 'Necesito ir al baño ya' }),
+    f('enf-mal', 'Me siento mal', { icono: '🤒', fuerte: 'Me siento muy mal' }),
     VOLVER,
-    f('enf-aire', 'Me falta el aire', { urgente: true, estilo: 'urgente' }),
-    f('enf-nauseas', 'Tengo náuseas'),
+    f('enf-aire', 'Me falta el aire', { icono: '😮', urgente: true, estilo: 'urgente' }),
+    f('enf-nauseas', 'Tengo náuseas', { icono: '🤢' }),
   ] },
   sed: { id: 'sed', titulo: 'Sed', celdas: [
     SI, ENFERMERA, NO,
-    f('sed-agua', 'Quiero agua'),
-    f('sed-mucha', 'Tengo mucha sed', { refuerzaA: 'sed' }),
-    f('sed-boca', 'Tengo la boca seca', { fuerte: 'Tengo la boca muy seca' }),
+    f('sed-agua', 'Quiero agua', { icono: '🚰' }),
+    f('sed-mucha', 'Tengo mucha sed', { icono: '💧', refuerzaA: 'sed' }),
+    f('sed-boca', 'Tengo la boca seca', { icono: '👄', fuerte: 'Tengo la boca muy seca' }),
     VOLVER,
-    f('sed-fresco', 'Quiero algo fresco'),
-    f('sed-calentito', 'Quiero algo calentito'),
+    f('sed-fresco', 'Quiero algo fresco', { icono: '🧊' }),
+    f('sed-calentito', 'Quiero algo calentito', { icono: '☕' }),
   ] },
   necesito: { id: 'necesito', titulo: 'Necesito…', celdas: [
     SI, ENFERMERA, NO,
-    f('frio', 'Tengo frío', { fuerte: 'Tengo mucho frío' }),
-    f('bano', 'Necesito ir al baño', { fuerte: 'Necesito ir al baño ya' }),
-    f('calor', 'Tengo calor', { fuerte: 'Tengo mucho calor' }),
+    f('frio', 'Tengo frío', { icono: '🥶', fuerte: 'Tengo mucho frío' }),
+    f('bano', 'Necesito ir al baño', { icono: '🚽', fuerte: 'Necesito ir al baño ya' }),
+    f('calor', 'Tengo calor', { icono: '🥵', fuerte: 'Tengo mucho calor' }),
     VOLVER,
-    f('acomodar', 'Necesito que me acomoden'),
-    f('ruido', 'Hay mucho ruido', { fuerte: 'Hay demasiado ruido' }),
+    f('acomodar', 'Necesito que me acomoden', { icono: '🛏️' }),
+    f('ruido', 'Hay mucho ruido', { icono: '🔊', fuerte: 'Hay demasiado ruido' }),
   ] },
   siento: { id: 'siento', titulo: 'Me siento…', celdas: [
     SI, ENFERMERA, NO,
-    f('bien', 'Estoy bien', { fuerte: 'Estoy muy bien' }),
-    f('cansado', 'Estoy cansad{o|a}', { fuerte: 'Estoy muy cansad{o|a}' }),
-    f('mal', 'Me siento mal', { fuerte: 'Me siento muy mal' }),
+    f('bien', 'Estoy bien', { icono: '😊', fuerte: 'Estoy muy bien' }),
+    f('cansado', 'Estoy cansad{o|a}', { icono: '🥱', fuerte: 'Estoy muy cansad{o|a}' }),
+    f('mal', 'Me siento mal', { icono: '🤒', fuerte: 'Me siento muy mal' }),
     VOLVER,
-    f('miedo', 'Tengo miedo', { fuerte: 'Tengo mucho miedo' }),
-    f('descansar', 'Quiero descansar', { descansar: true }),
+    f('miedo', 'Tengo miedo', { icono: '😨', fuerte: 'Tengo mucho miedo' }),
+    f('descansar', 'Quiero descansar', { icono: '😴', descansar: true }),
   ] },
   gracias: { id: 'gracias', titulo: 'Gracias', celdas: [
     SI, ENFERMERA, NO,
-    f('te-quiero', 'Te quiero mucho', { fuerte: 'Te quiero muchísimo' }),
-    f('gracias-ayudarme', 'Gracias por ayudarme'),
-    f('gracias-aca', 'Gracias por estar acá'),
+    f('te-quiero', 'Te quiero mucho', { icono: '❤️', fuerte: 'Te quiero muchísimo' }),
+    f('gracias-ayudarme', 'Gracias por ayudarme', { icono: '🤝' }),
+    f('gracias-aca', 'Gracias por estar acá', { icono: '🤗' }),
     VOLVER,
-    f('gracias-muchas', 'Muchísimas gracias', { refuerzaA: 'gracias' }),
-    f('gracias-todo', 'Gracias por todo'),
+    f('gracias-muchas', 'Muchísimas gracias', { icono: '🙏', refuerzaA: 'gracias' }),
+    f('gracias-todo', 'Gracias por todo', { icono: '💐' }),
   ] },
   responder: { id: 'responder', titulo: 'Responder', celdas: [
     SI, ENFERMERA, NO,
-    f('momento', 'Un momento, por favor'),
-    f('no-se', 'No sé'),
-    f('otra-cosa', 'Otra cosa'),
+    f('momento', 'Un momento, por favor', { icono: '⏳' }),
+    f('no-se', 'No sé', { icono: '🤷' }),
+    f('otra-cosa', 'Otra cosa', { icono: '💭' }),
     VOLVER,
-    f('mas-o-menos', 'Más o menos'),
-    f('despacio', 'Más despacio, por favor'),
+    f('mas-o-menos', 'Más o menos', { icono: '😐' }),
+    f('despacio', 'Más despacio, por favor', { icono: '🐢' }),
   ] },
 };
 
