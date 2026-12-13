@@ -7,8 +7,8 @@
 // elegir valores por defecto con números.
 
 import type { Punto } from './calibracion';
-import type { Rect } from './objetivo';
-import { SimuladorMirada, crearAzar, normal, type PerfilMirada } from './simulador';
+import { rejillaUniforme, type Rect } from './objetivo';
+import { SimuladorMirada, crearAzar, normal, type NombrePerfil, type PerfilMirada } from './simulador';
 
 export type Paso =
   | { tipo: 'elegir'; objetivo: number; punto: Punto; quedarseMs?: number }
@@ -105,19 +105,8 @@ const unir = (a: Rect, b: Rect): Rect => ({
 
 /** La rejilla 3×3 de la pantalla de prueba, fila por fila: celdas de 453,3 × 252,3 px. */
 export function rejillaDePrueba(): Rect[] {
-  const left = RELLENO;
-  const top = ENCABEZADO + RELLENO;
-  const ancho = (PANTALLA.ancho - 2 * RELLENO - 2 * HUECO) / 3;
-  const alto = (PANTALLA.alto - top - RELLENO - 2 * HUECO) / 3;
-  const celdas: Rect[] = [];
-  for (let fila = 0; fila < 3; fila++) {
-    for (let columna = 0; columna < 3; columna++) {
-      const x = left + columna * (ancho + HUECO);
-      const y = top + fila * (alto + HUECO);
-      celdas.push({ left: x, top: y, right: x + ancho, bottom: y + alto });
-    }
-  }
-  return celdas;
+  const caja = { left: RELLENO, top: ENCABEZADO + RELLENO, right: PANTALLA.ancho - RELLENO, bottom: PANTALLA.alto - RELLENO };
+  return rejillaUniforme(caja, HUECO);
 }
 
 /** `cuantos` números distintos de 0 a n − 1, en orden al azar. */
@@ -444,4 +433,49 @@ export function tablaBanco(filas: readonly { configuracion: string; perfil: stri
   const anchos = COLUMNAS_TABLA.map((c, i) => Math.max(c.length, ...celdas.map((f) => f[i].length)));
   const linea = (f: readonly string[]) => f.map((v, i) => (i < f.length - 1 ? v.padEnd(anchos[i]) : v)).join(' | ');
   return [titulo, linea(COLUMNAS_TABLA), ...celdas.map(linea)].join('\n');
+}
+
+/** Tiempo mediano de los aciertos (ms); NaN sin aciertos. */
+function tiempoMediano(m: Metricas): number {
+  if (!m.tiempos.length) return NaN;
+  const o = [...m.tiempos].sort((a, b) => a - b);
+  const k = Math.floor(o.length / 2);
+  return o.length % 2 ? o[k] : (o[k - 1] + o[k]) / 2;
+}
+
+/** Una opción nueva solo es valor por defecto si baja las perdidas un 20 % y al menos 4. */
+const BAJA_PERDIDAS = 0.8;
+const BAJA_MINIMA = 4;
+/** Lo más que puede subir el tiempo mediano en «bueno» (ms). */
+const SUBA_TIEMPO_MS = 250;
+
+/**
+ * Regla de decisión del banco: la opción nueva pasa a ser el valor por defecto
+ * solo si (a) baja las perdidas de «inestable» + «nistagmo» a ≤ 0,8 × base y en
+ * al menos 4 (con 0 en la base, no cambia); (b) no sube las perdidas de ninguno de
+ * los dos; (c) no sube lo elegido sin querer en «bueno» ni en «webcam»; (d) no
+ * tarda más de 250 ms de más en «bueno».
+ */
+export function decidir(
+  base: Record<NombrePerfil, Metricas>,
+  nueva: Record<NombrePerfil, Metricas>,
+): { cambia: boolean; lineas: string[] } {
+  const pBase = base.inestable.perdidas + base.nistagmo.perdidas;
+  const pNueva = nueva.inestable.perdidas + nueva.nistagmo.perdidas;
+  const a = pBase > 0 && pNueva <= BAJA_PERDIDAS * pBase && pBase - pNueva >= BAJA_MINIMA;
+  const b = nueva.inestable.perdidas <= base.inestable.perdidas && nueva.nistagmo.perdidas <= base.nistagmo.perdidas;
+  const c = nueva.bueno.sinQuerer <= base.bueno.sinQuerer && nueva.webcam.sinQuerer <= base.webcam.sinQuerer;
+  const tBase = tiempoMediano(base.bueno);
+  const tNueva = tiempoMediano(nueva.bueno);
+  const d = !(tNueva > tBase + SUBA_TIEMPO_MS);
+  return {
+    cambia: a && b && c && d,
+    lineas: [
+      `  perdidas inestable ${base.inestable.perdidas} → ${nueva.inestable.perdidas} · nistagmo ${base.nistagmo.perdidas}` +
+        ` → ${nueva.nistagmo.perdidas} · total ${pBase} → ${pNueva} (pide ≤ 0,8 × base y al menos 4 menos)`,
+      `  sin querer bueno ${base.bueno.sinQuerer} → ${nueva.bueno.sinQuerer} · webcam ${base.webcam.sinQuerer}` +
+        ` → ${nueva.webcam.sinQuerer} (pide no subir) · t. mediano bueno ${segundos(tBase)} → ${segundos(tNueva)}` +
+        ' (pide ≤ +0,25 s)',
+    ],
+  };
 }

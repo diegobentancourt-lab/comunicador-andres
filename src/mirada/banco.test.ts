@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Punto } from './calibracion';
-import { SelectorDwell } from './dwell';
-import { FiltroUnEuro } from './filtro';
-import { objetivoConHisteresis, type Rect } from './objetivo';
+import { AJUSTES_INICIALES } from '../ajustes';
+import { crearSelector, SelectorDwell, type ModoDwell } from './dwell';
+import { crearFiltro, FiltroUnEuro, umbralSalto, type Suavizado } from './filtro';
+import { margenHisteresis, objetivoCercano, objetivoConHisteresis, type Rect } from './objetivo';
 import { PERFILES, SIN_RUIDO, type NombrePerfil, type PerfilMirada } from './simulador';
 import {
   DATOS_CORRIDA,
   PLAZO_ELEGIR_MS,
   correrSesion,
+  decidir,
   escenarioColumnas,
   escenarioTresPorTres,
   guionDePrueba,
@@ -62,6 +64,15 @@ function mediana(v: readonly number[]): number {
 }
 
 const centroDe = (r: Rect): Punto => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+
+/** Lo medido con la configuración por defecto (normal + clásica) el 13/12/2026, 200 intentos por perfil. */
+const MEDIDO_POR_DEFECTO: Record<NombrePerfil, { aciertos: number; sinQuerer: number }> = {
+  bueno: { aciertos: 200, sinQuerer: 0 },
+  webcam: { aciertos: 200, sinQuerer: 0 },
+  inestable: { aciertos: 200, sinQuerer: 0 },
+  nistagmo: { aciertos: 200, sinQuerer: 0 },
+  deriva: { aciertos: 59, sinQuerer: 30 },
+};
 
 const metricas = (cambios: Partial<Metricas>): Metricas => ({
   intentos: 0,
@@ -285,6 +296,99 @@ describe('banco de selección', () => {
       expect(m.intentos).toBe(DATOS_CORRIDA.semillas.length * DATOS_CORRIDA.elecciones);
       expect(m.aciertos + m.perdidas).toBe(m.intentos);
       expect(m.tiempos).toHaveLength(m.aciertos);
+    }
+  });
+});
+
+/** Una configuración del banco: el suavizado y la selección, con objetivoCercano y el margen por σ filtrada. */
+function tuberiaNueva(e: Escenario, perfil: PerfilMirada, semilla: number, s: Suavizado, dwell: ModoDwell): Tuberia {
+  const r = e.rejilla[0];
+  const celda = { ancho: r.right - r.left, alto: r.bottom - r.top };
+  const cruda = medirSigma(perfil, semilla, new FiltroUnEuro(), CENTRO_4).cruda;
+  const filtro = crearFiltro(s, umbralSalto(cruda, celda));
+  const margen = margenHisteresis(medirSigma(perfil, semilla, filtro, CENTRO_4).filtrada, celda);
+  filtro.reiniciar();
+  return {
+    filtro,
+    objetivo: (p, actual) => objetivoCercano(p, e.objetivos, actual, { rejilla: e.rejilla, ocupadas: e.ocupadas, margen }),
+    selector: crearSelector<number>(dwell, { tiempoMs: miradaMs, esperaMs, toleranciaMs }),
+  };
+}
+
+function correrConfiguracion(s: Suavizado, dwell: ModoDwell): Record<NombrePerfil, Metricas> {
+  const r = {} as Record<NombrePerfil, Metricas>;
+  for (const perfil of NOMBRES) {
+    r[perfil] = sumar(DATOS_CORRIDA.semillas.map((semilla) => {
+      const e = escenarioTresPorTres(guionDePrueba(semilla));
+      return correrSesion(PERFILES[perfil], semilla, tuberiaNueva(e, PERFILES[perfil], semilla, s, dwell), e, { esperaMs });
+    }));
+  }
+  return r;
+}
+
+describe('decidir', () => {
+  const base = (): Record<NombrePerfil, Metricas> => ({
+    bueno: metricas({ sinQuerer: 1, tiempos: [1500] }),
+    webcam: metricas({ sinQuerer: 2 }),
+    inestable: metricas({ perdidas: 10 }),
+    nistagmo: metricas({ perdidas: 10 }),
+    deriva: metricas({}),
+  });
+  const con = (cambios: Partial<Record<NombrePerfil, Partial<Metricas>>>) => {
+    const b = base();
+    for (const [k, v] of Object.entries(cambios)) Object.assign(b[k as NombrePerfil], v);
+    return b;
+  };
+
+  it('P de 20 a 15 cambia; de 20 a 17 no', () => {
+    expect(decidir(base(), con({ inestable: { perdidas: 5 } })).cambia).toBe(true);
+    expect(decidir(base(), con({ inestable: { perdidas: 7 } })).cambia).toBe(false);
+  });
+
+  it('P de 3 a 0 no cambia (baja menos de 4); con P 0 en la base tampoco', () => {
+    const b = con({ inestable: { perdidas: 2 }, nistagmo: { perdidas: 1 } });
+    expect(decidir(b, con({ inestable: { perdidas: 0 }, nistagmo: { perdidas: 0 } })).cambia).toBe(false);
+    const cero = con({ inestable: { perdidas: 0 }, nistagmo: { perdidas: 0 } });
+    expect(decidir(cero, cero).cambia).toBe(false);
+  });
+
+  it('sin querer en «webcam» de 2 a 3 no cambia', () => {
+    expect(decidir(base(), con({ inestable: { perdidas: 5 }, webcam: { sinQuerer: 3 } })).cambia).toBe(false);
+  });
+
+  it('el tiempo mediano en «bueno» sube 300 ms: no cambia', () => {
+    expect(decidir(base(), con({ inestable: { perdidas: 5 }, bueno: { sinQuerer: 1, tiempos: [1800] } })).cambia).toBe(false);
+  });
+
+  it('«inestable» de 10 a 4 pero «nistagmo» de 10 a 11: no cambia', () => {
+    expect(decidir(base(), con({ inestable: { perdidas: 4 }, nistagmo: { perdidas: 11 } })).cambia).toBe(false);
+  });
+});
+
+describe('banco: decisión de los valores por defecto', () => {
+  it('decide el suavizado y la selección, y los valores iniciales siguen la decisión', { timeout: 60000 }, () => {
+    const base = correrConfiguracion('normal', 'clasico');
+    const ventana = correrConfiguracion('ventana', 'clasico');
+    const r7 = decidir(base, ventana);
+    const suavizado: Suavizado = r7.cambia ? 'ventana' : 'normal';
+    const ganador = r7.cambia ? ventana : base;
+    const acumula = correrConfiguracion(suavizado, 'acumula');
+    const r10 = decidir(ganador, acumula);
+    const filas = [['base', base], ['ventana', ventana], ['acumula', acumula]].flatMap(([configuracion, m]) =>
+      NOMBRES.map((perfil) => ({ configuracion: configuracion as string, perfil, m: (m as Record<NombrePerfil, Metricas>)[perfil] })),
+    );
+    console.info([
+      tablaBanco(filas),
+      `DECISIÓN suavizado: ${suavizado}`, ...r7.lineas,
+      `DECISIÓN selección: ${r10.cambia ? 'acumula' : 'clasico'}`, ...r10.lineas,
+    ].join('\n'));
+    expect(AJUSTES_INICIALES.suavizado).toBe(suavizado);
+    expect(AJUSTES_INICIALES.dwell).toBe(r10.cambia ? 'acumula' : 'clasico');
+    const medido = MEDIDO_POR_DEFECTO;
+    const porDefecto = r10.cambia ? acumula : ganador;
+    for (const perfil of NOMBRES) {
+      expect(porDefecto[perfil].aciertos, perfil).toBeGreaterThanOrEqual(medido[perfil].aciertos - 4);
+      expect(porDefecto[perfil].sinQuerer, perfil).toBeLessThanOrEqual(medido[perfil].sinQuerer + 2);
     }
   });
 });
