@@ -15,6 +15,13 @@ const OTROS: Ajustes = {
   genero: 'femenino',
   mostrarPunto: true,
   mostrarCamara: true,
+  suavizado: 'ventana',
+  dwell: 'acumula',
+  resolucion: 1280,
+  procesador: 'GPU',
+  correccionAuto: true,
+  tablero: 'sino',
+  pasoAPaso: true,
 };
 
 function storageEnMapa(): Almacenamiento {
@@ -42,6 +49,13 @@ describe('ajustes', () => {
       genero: 'masculino',
       mostrarPunto: false,
       mostrarCamara: false,
+      suavizado: 'normal',
+      dwell: 'clasico',
+      resolucion: 640,
+      procesador: 'CPU',
+      correccionAuto: false,
+      tablero: 'completo',
+      pasoAPaso: false,
     });
     expect(TOLERANCIA_MS).toBe(300);
     expect(PLAZO_CONFIRMAR_MS).toBe(15000);
@@ -79,8 +93,29 @@ describe('ajustes', () => {
       genero: 'otro',
       mostrarPunto: 1,
       mostrarCamara: undefined,
+      suavizado: 'suave',
+      dwell: 'rapido',
+      resolucion: '1280',
+      procesador: 'TPU',
+      correccionAuto: 'sí',
+      tablero: 'medio',
+      pasoAPaso: 0,
     });
     expect(r).toEqual(AJUSTES_INICIALES);
+  });
+
+  it('los ajustes nuevos aceptan todas sus opciones', () => {
+    for (const suavizado of ['normal', 'estable', 'agil', 'ventana']) expect(validarAjustes({ suavizado }).suavizado).toBe(suavizado);
+    for (const dwell of ['clasico', 'acumula']) expect(validarAjustes({ dwell }).dwell).toBe(dwell);
+    for (const resolucion of [640, 1280]) expect(validarAjustes({ resolucion }).resolucion).toBe(resolucion);
+    for (const procesador of ['CPU', 'GPU']) expect(validarAjustes({ procesador }).procesador).toBe(procesador);
+    for (const tablero of ['completo', 'sino']) expect(validarAjustes({ tablero }).tablero).toBe(tablero);
+    expect(validarAjustes({ correccionAuto: true, pasoAPaso: true })).toMatchObject({ correccionAuto: true, pasoAPaso: true });
+  });
+
+  it('una resolución de 320 guardada de antes vuelve a 640', () => {
+    expect(validarAjustes({ resolucion: 320 }).resolucion).toBe(640);
+    expect(validarAjustes({ ...OTROS, resolucion: 320 })).toEqual({ ...OTROS, resolucion: 640 });
   });
 
   it('lo que no es un objeto da los valores iniciales', () => {
