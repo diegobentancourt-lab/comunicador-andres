@@ -3,7 +3,7 @@
 // tablero (ventana, controles, pantalla completa), nunca en cada cuadro: leerlos
 // en cada cuadro obliga al navegador a recalcular el diseño, y la Mac vieja no da.
 
-import type { Rect } from '../mirada/objetivo';
+import { rejillaUniforme, type Rect } from '../mirada/objetivo';
 import type { Area, VistaArmada } from '../tablero/navegacion';
 import { crearPictograma } from './pictogramas';
 
@@ -18,6 +18,10 @@ export interface Tablero {
   mostrar(v: VistaArmada): void;
   /** Rects de los objetivos, en el orden de la vista (guardados, no se miden acá). */
   rects(): Rect[];
+  /** Las 9 celdas de la grilla, fila por fila (guardadas al medir). */
+  rejilla(): Rect[];
+  /** Tamaño de una celda de la grilla. */
+  celda(): { ancho: number; alto: number };
   /** Marca el objetivo que se está mirando y su barra (0 a 1); null: ninguno. */
   pintar(indice: number | null, progreso: number): void;
   /** Marca el último elegido; null: ninguno. */
@@ -51,6 +55,7 @@ export function crearTablero(contenedor: HTMLElement, cabecera: ElementosEncabez
   let celdas: HTMLElement[] = [];
   let barras: HTMLElement[] = [];
   let rects: Rect[] = [];
+  let rejilla: Rect[] = [];
   let pintado: number | null = null;
   let barraPintada = '';
   let elegido: number | null = null;
@@ -69,6 +74,16 @@ export function crearTablero(contenedor: HTMLElement, cabecera: ElementosEncabez
       const r = c.getBoundingClientRect();
       return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
     });
+    // La grilla sale de la caja de contenido: el relleno y el hueco se leen acá, nunca por cuadro.
+    const caja = contenedor.getBoundingClientRect();
+    const estilo = getComputedStyle(contenedor);
+    const px = (v: string) => parseFloat(v) || 0;
+    rejilla = rejillaUniforme({
+      left: caja.left + px(estilo.paddingLeft),
+      top: caja.top + px(estilo.paddingTop),
+      right: caja.right - px(estilo.paddingRight),
+      bottom: caja.bottom - px(estilo.paddingBottom),
+    }, px(estilo.rowGap));
     const comun = celdas.findIndex((c) => c.dataset.comun === '1');
     if (comun < 0) return;
     const alto = rects[comun].bottom - rects[comun].top;
@@ -133,6 +148,8 @@ export function crearTablero(contenedor: HTMLElement, cabecera: ElementosEncabez
     },
 
     rects: () => rects,
+    rejilla: () => rejilla,
+    celda: () => (rejilla[0] ? { ancho: rejilla[0].right - rejilla[0].left, alto: rejilla[0].bottom - rejilla[0].top } : { ancho: 1, alto: 1 }),
 
     pintar(indice, progreso) {
       if (indice !== pintado) {

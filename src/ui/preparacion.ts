@@ -21,6 +21,9 @@ export interface EventosPreparacion {
   alCambiarAjustes(ajustes: Ajustes): void;
   alEncenderCamara(): void;
   alCalibrar(): void;
+  alRecentrar(): void;
+  alMedir(): void;
+  alCopiarDiagnostico(): void;
   alCambiarMouse(conMouse: boolean): void;
   alProbarVoz(): void;
   alEmpezar(): void;
@@ -34,9 +37,17 @@ export interface Preparacion {
   /** Llena la lista con las voces locales; queda elegida la guardada (o la primera). */
   mostrarVoces(locales: readonly VozBasica[]): void;
   habilitarCamara(si: boolean): void;
-  // Bloque "2. Mirada". La Fase 4 suma acá recentrar, medir precisión y la calibración guardada.
+  // Bloque "2. Mirada".
   habilitarCalibrar(si: boolean): void;
+  /** Recentrar y medir: con cámara y modelo. */
+  habilitarRecentrarYMedir(si: boolean): void;
   estadoCalibracion(texto: string, malo?: boolean): void;
+  /** «Las últimas selecciones quedaron corridas…» (vacío: nada). */
+  sugerencia(texto: string): void;
+  /** El mapa de 3×3 con «bien», «justo» o «mal», sus líneas y la recomendación. */
+  mostrarMapa(celdas: readonly (string | null)[], lineas: readonly string[], recomendacion: string): void;
+  /** «Copiado ✓», o el texto seleccionado para copiar a mano. */
+  estadoCopia(texto: string): void;
   /** Muestra (o borra) el aviso de que para empezar falta la cámara y la calibración. */
   avisarQueFalta(falta: boolean): void;
   /**
@@ -64,6 +75,13 @@ export function crearPreparacion(almacen: Almacen, inicial: Ajustes, eventos: Ev
   const cPunto = $<HTMLInputElement>('cPunto');
   const cVideo = $<HTMLInputElement>('cVideo');
   const cMouse = $<HTMLInputElement>('cMouse');
+  const cPasoAPaso = $<HTMLInputElement>('cPasoAPaso');
+  const cCorreccion = $<HTMLInputElement>('cCorreccion');
+  const sTablero = $<HTMLSelectElement>('sTablero');
+  const sSuavizado = $<HTMLSelectElement>('sSuavizado');
+  const sDwell = $<HTMLSelectElement>('sDwell');
+  const bRecentrar = $<HTMLButtonElement>('bRecentrar');
+  const bMedir = $<HTMLButtonElement>('bMedir');
   const bCamara = $<HTMLButtonElement>('bCamara');
   const bCalibrar = $<HTMLButtonElement>('bCalibrar');
   const video = $<HTMLVideoElement>('video');
@@ -80,6 +98,11 @@ export function crearPreparacion(almacen: Almacen, inicial: Ajustes, eventos: Ev
       cReforzar.checked = ajustes.reforzar;
       cPunto.checked = ajustes.mostrarPunto;
       cVideo.checked = ajustes.mostrarCamara;
+      cPasoAPaso.checked = ajustes.pasoAPaso;
+      cCorreccion.checked = ajustes.correccionAuto;
+      sTablero.value = ajustes.tablero;
+      sSuavizado.value = ajustes.suavizado;
+      sDwell.value = ajustes.dwell;
     }
     $('tDwell').textContent = segundos(ajustes.tiempoMiradaMs);
     $('tEspera').textContent = segundos(ajustes.esperaMs);
@@ -105,7 +128,15 @@ export function crearPreparacion(almacen: Almacen, inicial: Ajustes, eventos: Ev
   cReforzar.onchange = () => cambiar('reforzar', cReforzar.checked);
   cPunto.onchange = () => cambiar('mostrarPunto', cPunto.checked);
   cVideo.onchange = () => cambiar('mostrarCamara', cVideo.checked);
+  cPasoAPaso.onchange = () => cambiar('pasoAPaso', cPasoAPaso.checked);
+  cCorreccion.onchange = () => cambiar('correccionAuto', cCorreccion.checked);
+  sTablero.onchange = () => cambiar('tablero', sTablero.value);
+  sSuavizado.onchange = () => cambiar('suavizado', sSuavizado.value);
+  sDwell.onchange = () => cambiar('dwell', sDwell.value);
   cMouse.onchange = () => eventos.alCambiarMouse(cMouse.checked);
+  bRecentrar.onclick = () => eventos.alRecentrar();
+  bMedir.onclick = () => eventos.alMedir();
+  $('bCopiar').onclick = () => eventos.alCopiarDiagnostico();
   bCamara.onclick = () => eventos.alEncenderCamara();
   bCalibrar.onclick = () => eventos.alCalibrar();
   $('bVoz').onclick = () => eventos.alProbarVoz();
@@ -115,6 +146,8 @@ export function crearPreparacion(almacen: Almacen, inicial: Ajustes, eventos: Ev
   cMouse.checked = false;
   bCamara.disabled = false;
   bCalibrar.disabled = true;
+  bRecentrar.disabled = true;
+  bMedir.disabled = true;
   mostrarAjustes(true);
 
   const preparacion: Preparacion = {
@@ -145,6 +178,37 @@ export function crearPreparacion(almacen: Almacen, inicial: Ajustes, eventos: Ev
 
     habilitarCalibrar(si) {
       bCalibrar.disabled = !si;
+    },
+
+    habilitarRecentrarYMedir(si) {
+      bRecentrar.disabled = !si;
+      bMedir.disabled = !si;
+    },
+
+    sugerencia(texto) {
+      $('sugerencia').textContent = texto;
+    },
+
+    mostrarMapa(celdas, lineas, recomendacion) {
+      const tabla = $('mapaPrecision');
+      tabla.textContent = '';
+      for (let f = 0; f < 3; f++) {
+        const fila = document.createElement('tr');
+        for (let c = 0; c < 3; c++) {
+          const v = celdas[f * 3 + c] ?? null;
+          const td = document.createElement('td');
+          td.textContent = v ?? '—';
+          if (v) td.className = v;
+          fila.appendChild(td);
+        }
+        tabla.appendChild(fila);
+      }
+      $('textoMapa').textContent = lineas.join(' · ');
+      $('recomendacion').textContent = recomendacion;
+    },
+
+    estadoCopia(texto) {
+      $('estadoCopia').textContent = texto;
     },
 
     estadoCalibracion(texto, malo = false) {

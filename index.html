@@ -10,7 +10,7 @@
 <!-- Uso: el tablero, siempre armado debajo de Preparación (así los rects y la medición valen). -->
 <div id="uso">
   <header id="encabezado">
-    <span id="hTitulo"></span><span id="hUltima"></span><span id="hEstado"></span>
+    <span id="hTitulo"></span><span id="hUltima"></span><span id="hEstado"></span><span id="hCuidador"></span>
     <span id="hPantalla"><span id="hPantallaTexto"></span><button type="button" id="bPantalla">Pantalla completa</button></span>
   </header>
   <div id="tablero"></div>
@@ -29,22 +29,35 @@
 
       <section id="bloqueMirada">
         <h2>2. Mirada</h2>
-        <!-- Fase 4 suma acá sus botones (recentrar, medir precisión) y la calibración guardada. -->
-        <div class="botones" id="botonesMirada"><button type="button" id="bCalibrar" disabled>Calibrar (9 puntos)</button></div>
+        <div class="botones" id="botonesMirada">
+          <button type="button" id="bCalibrar" disabled>Calibrar (9 puntos)</button>
+          <button type="button" id="bRecentrar" disabled>Recentrar (1 punto)</button>
+          <button type="button" id="bMedir" disabled>Medir precisión (9 celdas)</button>
+        </div>
+        <label class="opcion"><input type="checkbox" id="cPasoAPaso"> Calibrar paso a paso (el cuidador aprieta Espacio cuando lo ve mirando el círculo)</label>
         <p class="estado" id="estadoCalibracion"></p>
+        <p class="estado malo" id="sugerencia"></p>
+        <table id="mapaPrecision"></table>
+        <p class="estado" id="textoMapa"></p>
+        <p class="estado" id="recomendacion"></p>
         <label class="opcion"><input type="checkbox" id="cMouse"> Probar con el mouse (sin cámara)</label>
       </section>
 
       <section id="bloqueEmpezar">
         <button type="button" id="bEmpezar">Empezar</button>
         <p class="estado malo" id="avisoEmpezar"></p>
-        <p class="teclas">Durante el uso: <b>Espacio</b> pausa (en el descanso, sigue) · <b>P</b> vuelve a esta pantalla</p>
+        <p class="teclas">Durante el uso: <b>Espacio</b> pausa (en el descanso, vuelve al inicio) · <b>R</b> recentra · <b>P</b> vuelve a esta pantalla</p>
       </section>
     </div>
 
     <div class="columna">
       <section id="bloqueAjustes">
         <h2>3. Ajustes</h2>
+        <label class="fila"><span>Tablero</span>
+          <select id="sTablero">
+            <option value="completo">Completo (3×3)</option>
+            <option value="sino">Solo Sí / No</option>
+          </select></label>
         <label class="fila"><span>Tiempo de mirada para elegir</span>
           <input type="range" id="rDwell" min="0.8" max="3" step="0.1"> <b id="tDwell"></b></label>
         <label class="fila"><span>Espera después de elegir</span>
@@ -67,6 +80,22 @@
           </select></label>
         <label class="opcion"><input type="checkbox" id="cPunto"> Mostrar el punto de mirada durante el uso</label>
         <label class="opcion"><input type="checkbox" id="cVideo"> Mostrar la cámara durante el uso</label>
+        <details>
+          <summary>Avanzado</summary>
+          <label class="fila"><span>Suavizado</span>
+            <select id="sSuavizado">
+              <option value="normal">Normal</option>
+              <option value="estable">Estable</option>
+              <option value="agil">Ágil</option>
+              <option value="ventana">Para mirada inestable (ventana)</option>
+            </select></label>
+          <label class="fila"><span>Selección</span>
+            <select id="sDwell">
+              <option value="clasico">Clásica (se reinicia al salir)</option>
+              <option value="acumula">Acumula (para mirada que se escapa)</option>
+            </select></label>
+          <label class="opcion"><input type="checkbox" id="cCorreccion"> Corrección automática de la deriva (experimental)</label>
+        </details>
         <p class="estado" id="estadoGuardado"></p>
       </section>
 
@@ -80,6 +109,8 @@
         <span>Precisión: <b id="dPrec">sin calibrar</b></span>
         <span>Voces en español: <b id="dVoces">…</b></span>
         <span id="log"></span>
+        <div class="botones"><button type="button" id="bCopiar">Copiar diagnóstico</button> <span id="estadoCopia"></span></div>
+        <textarea id="tDiag" readonly hidden></textarea>
       </section>
     </div>
   </div>
@@ -88,7 +119,7 @@
 <div id="punto"></div>
 <canvas id="lienzo" width="1" height="1" style="display:none"></canvas>
 <div id="aviso"></div>
-<div id="calib"><div class="blanco" id="blanco"></div><div class="texto" id="calibTexto"></div></div>
+<div id="calib"><div class="blanco" id="blanco"><i class="cruz-h"></i><i class="cruz-v"></i><i class="centro"></i></div><div class="texto" id="calibTexto"></div></div>
 
 <script type="module" src="./src/main.ts"></script>
 </body>

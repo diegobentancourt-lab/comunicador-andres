@@ -184,12 +184,29 @@
   #calib {
     position: fixed; inset: 0; background: #f4f1ea; z-index: 30; display: none;
   }
+  /* Diana quieta: círculo de 70 px con cruz y punto central. Se ve también sobre el tablero. */
   #calib .blanco {
-    position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px;
-    border-radius: 50%; background: #3f6487; border: 8px solid #c9d7e4;
+    position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px;
+    border-radius: 50%; background: #fffdf8; border: 6px solid #1f3b57;
   }
+  #calib .blanco i { position: absolute; background: #1f3b57; }
+  #calib .blanco .cruz-h { left: 4px; right: 4px; top: 50%; height: 2px; margin-top: -1px; }
+  #calib .blanco .cruz-v { top: 4px; bottom: 4px; left: 50%; width: 2px; margin-left: -1px; }
+  #calib .blanco .centro { left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; }
   #calib .texto {
     position: absolute; left: 0; right: 0; top: 50%; margin-top: 70px;
     text-align: center; font-size: 22px; color: #555;
   }
   #calib.transparente { background: transparent; }
+  #calib.transparente .texto { top: 12px; margin-top: 0; }
+  /* Para el cuidador: chico y gris, como #hPantalla. */
+  #hCuidador { flex: 0 1 auto; min-width: 0; font-size: 0.6em; color: #6b7280; }
+  #hCuidador:empty { display: none; }
+  /* Mapa de precisión: 3×3 con colores apagados. */
+  #mapaPrecision { border-collapse: collapse; margin-top: 10px; }
+  #mapaPrecision td { width: 70px; padding: 6px; text-align: center; border: 1px solid #ddd6c7; }
+  #mapaPrecision td.bien { background: #e3eee1; }
+  #mapaPrecision td.justo { background: #f3ecd6; }
+  #mapaPrecision td.mal { background: #f2dcd8; }
+  #mapaPrecision:empty { display: none; }
+  #tDiag { width: 100%; height: 160px; margin-top: 8px; font: 12px/1.3 monospace; }
