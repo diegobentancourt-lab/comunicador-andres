@@ -3,6 +3,7 @@
 // Solo se descargan de internet la librería MediaPipe y el modelo de la cara.
 
 import './estilos.css';
+import { TOLERANCIA_MS } from './ajustes';
 import {
   ajustar, depurar, errorMedio, predecir,
   PUNTOS_CALIBRACION,
@@ -42,7 +43,11 @@ const cPunto = $<HTMLInputElement>('cPunto');
 const cVideo = $<HTMLInputElement>('cVideo');
 const cMouse = $<HTMLInputElement>('cMouse');
 
-const selector = new SelectorDwell<HTMLElement>({ tiempoMs: Number(rDwell.value) * 1000, esperaMs: 1000, toleranciaMs: 300 });
+const selector = new SelectorDwell<HTMLElement>({
+  tiempoMs: Number(rDwell.value) * 1000,
+  esperaMs: 1000,
+  toleranciaMs: TOLERANCIA_MS,
+});
 const filtro = new FiltroUnEuro();
 
 // Margen (px) para no soltar el botón que se está mirando por temblor en el borde.
