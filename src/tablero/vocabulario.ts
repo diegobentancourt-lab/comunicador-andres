@@ -66,7 +66,8 @@ export const URGENTE: Opcion = {
 };
 // Volver y Seguir llevan flechas de texto (U+2190 y U+2192), no emoji.
 export const VOLVER: Opcion = { id: 'volver', etiqueta: 'Volver', tipo: 'volver', icono: '←' };
-export const SEGUIR: Opcion = { id: 'seguir', etiqueta: 'Seguir', tipo: 'volver', icono: '→' };
+/** Sale del descanso al Inicio (mirada larga). */
+export const SEGUIR: Opcion = { id: 'seguir', etiqueta: 'Inicio', tipo: 'volver', icono: '🏠' };
 
 const f = (id: string, etiqueta: string, extra: Partial<Opcion> = {}): Opcion => ({ id, etiqueta, tipo: 'frase', ...extra });
 const cat = (id: string, etiqueta: string, abre: IdPantalla, icono: string): Opcion => ({
@@ -154,7 +155,7 @@ export const TEXTOS = {
   confirmarAntes: '¿Lo digo?',
   dichoAlConfirmar: 'Sí',
   meEquivoque: 'No, me equivoqué',
-  descanso: 'Descansando. Mirá «Seguir» un rato para volver.',
+  descanso: 'Descansando. Mirá «Inicio» un rato para volver.',
   noVeoLaCara: 'No veo la cara',
   enPausa: 'En pausa',
   /** El aviso del centro en la pausa, con las teclas para el cuidador. */

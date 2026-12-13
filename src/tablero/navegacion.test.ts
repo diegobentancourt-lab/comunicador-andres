@@ -225,7 +225,6 @@ describe('navegación: reglas', () => {
       [estadoInicial(), 'no-existe'],
       [estadoInicial(), 'seguir'],
       [conRefuerzo, 'sed-agua'],
-      [confirmando('dolor', 'inicio'), 'volver'],
       [confirmando('dolor', 'inicio'), 'urgente'],
       [confirmando('enfermera', 'inicio'), 'enfermera'],
       [DESCANSO, 'dolor'],
@@ -235,6 +234,30 @@ describe('navegación: reglas', () => {
       const r = elegir(e, id, 2000, CTX);
       expect(r.estado).toBe(e);
       expect(r.efectos).toEqual([]);
+    }
+  });
+
+  it('N17: Volver en la confirmación vuelve en silencio a la pantalla de origen, como al vencer', () => {
+    expect(elegir(confirmando('dolor', 'inicio'), 'volver', 2000, CTX)).toEqual({ estado: enPantalla('inicio'), efectos: [MOSTRAR] });
+    expect(elegir(confirmando('enfermera', 'necesito'), 'volver', 2000, CTX)).toEqual({
+      estado: enPantalla('necesito'),
+      efectos: [MOSTRAR],
+    });
+  });
+
+  it('N18: toda vista, salvo el propio Inicio, tiene un Volver o un Inicio, como mucho 9 objetivos y el centro libre fuera de los tableros', () => {
+    const pantallas = Object.keys(PANTALLAS) as IdPantalla[];
+    const vistas: EstadoNav[] = [
+      ...pantallas.filter((p) => p !== 'inicio').map((p) => enPantalla(p)),
+      ...pantallas.flatMap((p) => [confirmando('dolor', p), confirmando('enfermera', p)]),
+      DESCANSO,
+    ];
+    for (const e of vistas) {
+      const v = armarVista(e, CTX);
+      expect(v.objetivos.some((o) => o.clase === 'volver'), JSON.stringify(e.vista)).toBe(true);
+      expect(v.objetivos.length).toBeLessThanOrEqual(9);
+      const centro = ocupacion(v.objetivos.map((o) => o.area))[4];
+      if (e.vista.tipo !== 'tablero' || e.vista.pantalla === 'sino') expect(centro, JSON.stringify(e.vista)).toBeNull();
     }
   });
 
@@ -297,7 +320,7 @@ describe('navegación: vistas armadas', () => {
     ]);
   });
 
-  it('V2: la confirmación pone Sí y No en columnas, la enfermera arriba al medio y la frase debajo', () => {
+  it('V2: la confirmación pone Sí y No en columnas, la enfermera arriba al medio, la frase en el centro y Volver abajo', () => {
     const v = armarVista(confirmando('dolor', 'inicio', true), CTX);
     expect(v.titulo).toBe(TEXTOS.confirmarDespues);
     expect(v.tono).toBe('normal');
@@ -308,8 +331,9 @@ describe('navegación: vistas armadas', () => {
         icono: ENFERMERA.icono, flecha: true,
       },
       { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2, 3), mirada: 'normal', icono: NO.icono, flecha: false },
+      { id: 'volver', etiqueta: 'Volver', clase: 'volver', area: area(2, 1), mirada: 'normal', icono: '←', flecha: false },
     ]);
-    expect(v.texto).toEqual({ principal: 'Tengo dolor', area: area(1, 1, 2) });
+    expect(v.texto).toEqual({ principal: 'Tengo dolor', area: area(1, 1) });
     expect(v.texto).not.toHaveProperty('ayuda');
   });
 
@@ -320,7 +344,7 @@ describe('navegación: vistas armadas', () => {
     expect(armarVista(confirmando('dolor', 'inicio', false), ANTES).titulo).toBe(TEXTOS.confirmarAntes);
   });
 
-  it('V3: el descanso tiene la fila fija y Seguir en el centro, todos con mirada larga y tono apagado', () => {
+  it('V3: el descanso tiene la fila fija e Inicio abajo a la izquierda, todos con mirada larga y tono apagado', () => {
     const v = armarVista(DESCANSO, CTX);
     expect(v.titulo).toBe(TEXTOS.descanso);
     expect(v.tono).toBe('descanso');
@@ -332,7 +356,7 @@ describe('navegación: vistas armadas', () => {
         icono: ENFERMERA.icono, flecha: true,
       },
       { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2), mirada: 'larga', icono: NO.icono, flecha: false },
-      { id: 'seguir', etiqueta: 'Seguir', clase: 'volver', area: area(1, 1), mirada: 'larga', icono: '→', flecha: false },
+      { id: 'seguir', etiqueta: 'Inicio', clase: 'volver', area: area(2, 0), mirada: 'larga', icono: '🏠', flecha: false },
     ]);
   });
 
@@ -382,7 +406,7 @@ describe('navegación: recorridos', () => {
     const { estado, dicho } = recorrer(['necesito', 'enfermera']);
     expect(dicho).toEqual(['Llamen a la enfermera, por favor']);
     expect(estado.vista).toMatchObject({ tipo: 'confirmar', opcionId: 'enfermera', desde: 'necesito' });
-    expect(armarVista(estado, CTX).objetivos.map((o) => o.id)).toEqual(['si', 'urgente', 'no']);
+    expect(armarVista(estado, CTX).objetivos.map((o) => o.id)).toEqual(['si', 'urgente', 'no', 'volver']);
     const urgente = recorrer(['urgente'], CTX, estado);
     expect(urgente.dicho).toEqual(['¡Es urgente! Vengan rápido, por favor']);
     expect(urgente.estado).toEqual(enPantalla('enfermera'));
@@ -429,7 +453,7 @@ describe('navegación: «Solo Sí / No»', () => {
     expect(estadoInicial('inicio')).toEqual(estadoInicial());
   });
 
-  it('SN1: Sí a la izquierda, la enfermera arriba al medio y No a la derecha; centro y abajo libres; sin flechas', () => {
+  it('SN1: Sí a la izquierda, la enfermera arriba al medio, No a la derecha y Volver abajo; centro libre; sin flechas', () => {
     const v = armarVista(SINO, CTX);
     expect(v.titulo).toBe('Sí o No');
     expect(v.tono).toBe('normal');
@@ -441,10 +465,11 @@ describe('navegación: «Solo Sí / No»', () => {
         icono: ENFERMERA.icono, flecha: false,
       },
       { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2, 3), mirada: 'normal', icono: NO.icono, flecha: false },
+      { id: 'volver', etiqueta: 'Volver', clase: 'volver', area: area(2, 1), mirada: 'normal', icono: '←', flecha: false },
     ]);
     const ocupadas = ocupacion(v.objetivos.map((o) => o.area));
-    expect(ocupadas).toEqual([0, 1, 2, 0, null, 2, 0, null, 2]);
-    expect(ocupadas.flatMap((o, n) => (o === null ? [n] : []))).toEqual([4, 7]);
+    expect(ocupadas).toEqual([0, 1, 2, 0, null, 2, 0, 3, 2]);
+    expect(ocupadas.flatMap((o, n) => (o === null ? [n] : []))).toEqual([4]);
   });
 
   it('SN2: Sí dice «Sí» y se queda; mirar de nuevo dentro de la ventana dice «¡Sí, seguro!»', () => {
@@ -463,8 +488,14 @@ describe('navegación: «Solo Sí / No»', () => {
     const r = elegir(SINO, 'enfermera', 1000, CTX);
     expect(r).toEqual({ estado: confirmando('enfermera', 'sino', true, 16000), efectos: [enfermeraDicha, MOSTRAR] });
     expect(armarVista(r.estado, CTX).objetivos.map((o) => [o.id, o.flecha])).toEqual([
-      ['si', false], ['urgente', false], ['no', false],
+      ['si', false], ['urgente', false], ['no', false], ['volver', false],
     ]);
+  });
+
+  it('SN-V: Volver en «Solo Sí / No» la vuelve a mostrar; en su confirmación vuelve en silencio', () => {
+    const conRefuerzo = enPantalla('sino', { opcionId: 'si', hasta: 6000 });
+    expect(elegir(conRefuerzo, 'volver', 2000, CTX)).toEqual({ estado: SINO, efectos: [MOSTRAR] });
+    expect(elegir(confirmando('enfermera', 'sino'), 'volver', 2000, CTX)).toEqual({ estado: SINO, efectos: [MOSTRAR] });
   });
 
   it('SN4: enfermera, confirmar después, Sí: vuelve a «Solo Sí / No», no a la pantalla de la enfermera', () => {
@@ -501,7 +532,7 @@ describe('navegación: «Solo Sí / No»', () => {
   });
 
   it('SN9: lo que no está en la vista no hace nada', () => {
-    for (const id of ['dolor', 'volver', 'seguir', 'urgente', 'no-existe']) {
+    for (const id of ['dolor', 'seguir', 'urgente', 'no-existe']) {
       const r = elegir(SINO, id, 1000, CTX);
       expect(r.estado).toBe(SINO);
       expect(r.efectos).toEqual([]);

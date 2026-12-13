@@ -5,7 +5,7 @@
 // otro tablero ni al descanso. Solo el cuidador cambia de tablero (estadoInicial).
 
 import {
-  buscarOpcion, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, TEXTOS, URGENTE,
+  buscarOpcion, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, TEXTOS, URGENTE, VOLVER,
   type Genero, type IdPantalla, type Opcion, type ZonaCuerpo,
 } from './vocabulario';
 
@@ -140,7 +140,7 @@ export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
     objetivos,
     tono: 'normal',
     // La frase va en el centro, debajo de la enfermera, y no se elige.
-    texto: { principal: confirmada ? etiquetaDe(confirmada, g) : '', area: areaEn(1, 1, 2) },
+    texto: { principal: confirmada ? etiquetaDe(confirmada, g) : '', area: celda(4) },
   };
 }
 
@@ -155,26 +155,28 @@ function disposicion(v: Vista): { opcion: Opcion; area: Area }[] {
     return p.celdas.map((opcion, n) => ({ opcion, area: celda(n) }));
   }
   // En la confirmación, arriba al medio va la enfermera (o "¡Es urgente!" si lo
-  // que se confirma es la enfermera); la frase confirmada queda debajo, libre.
+  // que se confirma es la enfermera); la frase confirmada queda en el centro, libre.
   if (v.tipo === 'confirmar') return enColumnas(SI, v.opcionId === ENFERMERA.id ? URGENTE : ENFERMERA, NO);
   return [
     { opcion: SI, area: celda(0) },
     { opcion: ENFERMERA, area: celda(1) },
     { opcion: NO, area: celda(2) },
-    { opcion: SEGUIR, area: celda(4) },
+    // Inicio en el lugar de Volver de los tableros: el centro, donde descansa la mirada, queda libre.
+    { opcion: SEGUIR, area: celda(6) },
   ];
 }
 
 /**
  * La disposición en columnas (la confirmación y «Solo Sí / No»): una opción en
- * toda la columna izquierda, otra arriba al medio y otra en toda la derecha.
- * El centro y la celda de abajo al medio quedan libres.
+ * toda la columna izquierda, otra arriba al medio, otra en toda la derecha y
+ * Volver abajo al medio. El centro queda libre.
  */
 function enColumnas(izquierda: Opcion, medio: Opcion, derecha: Opcion): { opcion: Opcion; area: Area }[] {
   return [
     { opcion: izquierda, area: areaEn(0, 0, 3) },
     { opcion: medio, area: celda(1) },
     { opcion: derecha, area: areaEn(0, 2, 3) },
+    { opcion: VOLVER, area: celda(7) },
   ];
 }
 
@@ -201,7 +203,8 @@ function elegirEnTablero(e: EstadoNav, pantalla: IdPantalla, o: Opcion, ahora: n
 /** Lo que hace una opción elegida en el tablero, o la enfermera desde otra vista (`desde`: adónde se vuelve). */
 function accionDe(o: Opcion, desde: IdPantalla, ahora: number, ctx: ContextoNav): Accion {
   if (o.tipo === 'categoria') return { efectos: [], vista: o.abre ? tablero(o.abre) : null };
-  if (o.tipo === 'volver') return { efectos: [], vista: tablero('inicio') };
+  // En «Solo Sí / No», Volver vuelve a su propio tablero (lo vuelve a mostrar).
+  if (o.tipo === 'volver') return { efectos: [], vista: tablero(desde === 'sino' ? 'sino' : 'inicio') };
   const dicha = decirOpcion(o, ctx.genero);
   if (o.descansar) return { efectos: [dicha], vista: { tipo: 'descanso' } };
   if (o.confirmar && ctx.confirmacion !== 'no') {
@@ -224,6 +227,8 @@ function accionAlConfirmar(v: VistaConfirmar, o: Opcion, ahora: number, ctx: Con
     const dicho = v.yaDicha ? [decirTexto(TEXTOS.meEquivoque)] : [];
     return { efectos: [...dicho, ERROR], vista: tablero(v.desde) };
   }
+  // Volver: en silencio a la pantalla de la que vino, como cuando vence el plazo.
+  if (o === VOLVER) return { efectos: [], vista: tablero(v.desde) };
   if (o === URGENTE) return { efectos: [decirOpcion(URGENTE, ctx.genero)], vista: tablero('enfermera') };
   // La enfermera, como si se eligiera en la pantalla de la que vino la confirmación.
   return accionDe(o, v.desde, ahora, ctx);
@@ -250,6 +255,7 @@ function enSoloSiNo(v: Vista): boolean {
 function encerrar(desde: Vista, accion: Accion): Accion {
   const destino = accion.vista;
   if (destino === null || destino.tipo === 'confirmar' || !enSoloSiNo(desde)) return accion;
+  if (destino.tipo === 'tablero' && destino.pantalla === 'sino') return accion;
   return { efectos: accion.efectos, vista: desde.tipo === 'tablero' ? null : tablero('sino') };
 }
 

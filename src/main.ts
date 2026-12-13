@@ -255,7 +255,7 @@ function alternarPausa(): void {
 }
 
 // Teclas, solo en uso y nunca con el foco en un control: Espacio pausa (en el descanso es
-// "Seguir") y P vuelve a Preparación. Esc cancela la calibración.
+// "Inicio") y P vuelve a Preparación. Esc cancela la calibración.
 document.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && calibrador.activo) {
     cancelarCalibracion();
