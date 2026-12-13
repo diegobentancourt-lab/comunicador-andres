@@ -3,9 +3,13 @@
 // Sí, Llamen a la enfermera, No. Lo que se ve es lo que se dice: la frase
 // dicha puede agregar algo ("por favor"), pero siempre contiene la etiqueta.
 // Las categorías ("Necesito…") y "Volver" no se dicen.
+// Aparte está el tablero «Solo Sí / No» ('sino'), que elige el cuidador: Sí, la
+// enfermera y No en columnas, como la confirmación, para cuando la mirada no
+// alcanza para el 3×3. Ninguna opción lo abre.
 
 export type Genero = 'masculino' | 'femenino';
-export type IdPantalla = 'inicio' | 'dolor' | 'enfermera' | 'sed' | 'necesito' | 'siento' | 'gracias' | 'responder';
+export type IdPantalla =
+  | 'inicio' | 'dolor' | 'enfermera' | 'sed' | 'necesito' | 'siento' | 'gracias' | 'responder' | 'sino';
 /** Zona marcada en la figura del cuerpo (la espalda se ve de atrás). */
 export type ZonaCuerpo = 'cabeza' | 'espalda' | 'panza' | 'pecho';
 
@@ -41,8 +45,10 @@ export interface Opcion {
 export interface Pantalla {
   id: IdPantalla;
   titulo: string;
-  /** 9 celdas, fila por fila. */
+  /** 9 celdas, fila por fila; en columnas, las 3 opciones de izquierda a derecha. */
   celdas: readonly Opcion[];
+  /** En columnas: la primera opción en toda la columna izquierda, la segunda arriba al medio y la tercera en toda la derecha. */
+  disposicion?: 'columnas';
 }
 
 /** "Volver" va siempre abajo a la izquierda. */
@@ -140,6 +146,7 @@ export const PANTALLAS: Readonly<Record<IdPantalla, Pantalla>> = {
     f('mas-o-menos', 'Más o menos', { icono: '😐' }),
     f('despacio', 'Más despacio, por favor', { icono: '🐢' }),
   ] },
+  sino: { id: 'sino', titulo: 'Sí o No', celdas: [SI, ENFERMERA, NO], disposicion: 'columnas' },
 };
 
 export const TEXTOS = {

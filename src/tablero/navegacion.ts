@@ -1,6 +1,8 @@
 // Navegación del tablero como máquina de estados pura: recibe lo que se eligió
 // y devuelve el estado nuevo y los efectos (decir, mostrar, redibujar, error),
 // que aplica main.ts. No toca el DOM ni la voz.
+// «Solo Sí / No» ('sino') es un encierro: lo que sale de ahí vuelve ahí, nunca a
+// otro tablero ni al descanso. Solo el cuidador cambia de tablero (estadoInicial).
 
 import {
   buscarOpcion, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, TEXTOS, URGENTE,
@@ -86,8 +88,9 @@ const celda = (n: number): Area => areaEn(Math.floor(n / 3), n % 3);
 const decirTexto = (texto: string, urgente = false): Efecto => ({ tipo: 'decir', texto, urgente });
 const decirOpcion = (o: Opcion, g: Genero): Efecto => decirTexto(fraseDe(o, g), o.urgente === true);
 
-export function estadoInicial(): EstadoNav {
-  return { vista: tablero('inicio'), refuerzo: null };
+/** El tablero con el que se empieza: el completo (Inicio) o «Solo Sí / No». */
+export function estadoInicial(inicio: 'inicio' | 'sino' = 'inicio'): EstadoNav {
+  return { vista: tablero(inicio), refuerzo: null };
 }
 
 export function elegir(e: EstadoNav, id: string, ahora: number, ctx: ContextoNav): ResultadoNav {
@@ -97,7 +100,7 @@ export function elegir(e: EstadoNav, id: string, ahora: number, ctx: ContextoNav
   const o = ubicada.opcion;
   const v = e.vista;
   if (v.tipo === 'tablero') return elegirEnTablero(e, v.pantalla, o, ahora, ctx);
-  if (v.tipo === 'confirmar') return aplicar(v, accionAlConfirmar(v, o, ahora, ctx));
+  if (v.tipo === 'confirmar') return aplicar(v, encerrar(v, accionAlConfirmar(v, o, ahora, ctx)));
   // Descanso: Seguir vuelve a Inicio, Sí y No se dicen sin refuerzo, la enfermera pide confirmar.
   return aplicar(v, accionDe(o, 'inicio', ahora, ctx));
 }
@@ -118,6 +121,8 @@ export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
   const v = e.vista;
   const g = ctx.genero;
   const mirada = v.tipo === 'descanso' ? 'larga' : 'normal';
+  // En «Solo Sí / No» nada abre otra pantalla: sin flechas.
+  const conFlechas = !enSoloSiNo(v);
   const objetivos = disposicion(v).map(({ opcion, area }): ObjetivoVista => ({
     id: opcion.id,
     etiqueta: etiquetaVisible(opcion, e.refuerzo?.opcionId === opcion.id, g),
@@ -125,7 +130,7 @@ export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
     area,
     mirada,
     ...(opcion.cuerpo !== undefined ? { cuerpo: opcion.cuerpo } : { icono: opcion.icono }),
-    flecha: opcion.abre !== undefined || opcion.tipo === 'categoria',
+    flecha: conFlechas && (opcion.abre !== undefined || opcion.tipo === 'categoria'),
   }));
   if (v.tipo === 'tablero') return { titulo: PANTALLAS[v.pantalla].titulo, objetivos, tono: 'normal', texto: null };
   if (v.tipo === 'descanso') return { titulo: TEXTOS.descanso, objetivos, tono: 'descanso', texto: null };
@@ -141,24 +146,35 @@ export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
 
 /**
  * Las opciones de una vista con su lugar en la grilla, en el orden de los objetivos.
- * En el tablero, el índice es el número de celda.
+ * En un tablero de 3×3, el índice es el número de celda.
  */
 function disposicion(v: Vista): { opcion: Opcion; area: Area }[] {
-  if (v.tipo === 'tablero') return PANTALLAS[v.pantalla].celdas.map((opcion, n) => ({ opcion, area: celda(n) }));
-  if (v.tipo === 'confirmar') {
-    // Sí ocupa toda la columna izquierda y No la derecha; arriba al medio, la enfermera
-    // (o "¡Es urgente!" si lo que se confirma es la enfermera).
-    return [
-      { opcion: SI, area: areaEn(0, 0, 3) },
-      { opcion: v.opcionId === ENFERMERA.id ? URGENTE : ENFERMERA, area: celda(1) },
-      { opcion: NO, area: areaEn(0, 2, 3) },
-    ];
+  if (v.tipo === 'tablero') {
+    const p = PANTALLAS[v.pantalla];
+    if (p.disposicion === 'columnas') return enColumnas(p.celdas[0], p.celdas[1], p.celdas[2]);
+    return p.celdas.map((opcion, n) => ({ opcion, area: celda(n) }));
   }
+  // En la confirmación, arriba al medio va la enfermera (o "¡Es urgente!" si lo
+  // que se confirma es la enfermera); la frase confirmada queda debajo, libre.
+  if (v.tipo === 'confirmar') return enColumnas(SI, v.opcionId === ENFERMERA.id ? URGENTE : ENFERMERA, NO);
   return [
     { opcion: SI, area: celda(0) },
     { opcion: ENFERMERA, area: celda(1) },
     { opcion: NO, area: celda(2) },
     { opcion: SEGUIR, area: celda(4) },
+  ];
+}
+
+/**
+ * La disposición en columnas (la confirmación y «Solo Sí / No»): una opción en
+ * toda la columna izquierda, otra arriba al medio y otra en toda la derecha.
+ * El centro y la celda de abajo al medio quedan libres.
+ */
+function enColumnas(izquierda: Opcion, medio: Opcion, derecha: Opcion): { opcion: Opcion; area: Area }[] {
+  return [
+    { opcion: izquierda, area: areaEn(0, 0, 3) },
+    { opcion: medio, area: celda(1) },
+    { opcion: derecha, area: areaEn(0, 2, 3) },
   ];
 }
 
@@ -173,7 +189,7 @@ function elegirEnTablero(e: EstadoNav, pantalla: IdPantalla, o: Opcion, ahora: n
     const fuerte = decirTexto(conGenero(o.fuerte, ctx.genero), o.urgente === true);
     return { estado: { vista: e.vista, refuerzo: null }, efectos: [fuerte, REDIBUJAR] };
   }
-  const accion = accionDe(o, pantalla, ahora, ctx);
+  const accion = encerrar(e.vista, accionDe(o, pantalla, ahora, ctx));
   // Cambiar de vista borra el refuerzo: `mostrar` ya dibuja todo de nuevo.
   if (accion.vista !== null) return aplicar(e.vista, accion);
   // Se queda en la pantalla: si tiene versión fuerte, se ofrece un rato en la misma celda.
@@ -218,6 +234,23 @@ function destinoDe(o: Opcion, desde: IdPantalla): Vista {
   if (o.abre) return tablero(o.abre);
   if (o.descansar) return { tipo: 'descanso' };
   return tablero(desde);
+}
+
+/** La vista es de «Solo Sí / No»: su tablero, o una confirmación que salió de ahí. */
+function enSoloSiNo(v: Vista): boolean {
+  return (v.tipo === 'tablero' && v.pantalla === 'sino') || (v.tipo === 'confirmar' && v.desde === 'sino');
+}
+
+/**
+ * Encierro de «Solo Sí / No»: desde ahí, un destino que sea otro tablero o el
+ * descanso pasa a ser 'sino' (y desde su propio tablero, eso es quedarse). Cubre
+ * la enfermera confirmada, «¡Es urgente!» y la enfermera sin confirmación. Las
+ * confirmaciones siguen saliendo de 'sino', así que también vuelven ahí.
+ */
+function encerrar(desde: Vista, accion: Accion): Accion {
+  const destino = accion.vista;
+  if (destino === null || destino.tipo === 'confirmar' || !enSoloSiNo(desde)) return accion;
+  return { efectos: accion.efectos, vista: desde.tipo === 'tablero' ? null : tablero('sino') };
 }
 
 /** Aplica una acción: si cambia la vista, `mostrar`. El refuerzo no sobrevive. */

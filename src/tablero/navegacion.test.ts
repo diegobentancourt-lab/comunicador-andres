@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { ocupacion } from '../mirada/objetivo';
 import {
   armarVista, elegir, estadoInicial, vencer,
-  type Area, type ContextoNav, type Efecto, type EstadoNav,
+  type Area, type ContextoNav, type Efecto, type EstadoNav, type Vista,
 } from './navegacion';
-import { ENFERMERA, NO, PANTALLAS, SI, TEXTOS, URGENTE, type IdPantalla } from './vocabulario';
+import { ENFERMERA, NO, PANTALLAS, SEGUIR, SI, TEXTOS, URGENTE, type IdPantalla } from './vocabulario';
 
 const CTX: ContextoNav = {
   confirmacion: 'despues', reforzar: true, genero: 'masculino', ventanaReforzarMs: 5000, plazoConfirmarMs: 15000,
@@ -416,5 +417,136 @@ describe('navegación: recorridos', () => {
     const { estado, dicho } = recorrer(['siento', 'descansar', 'seguir']);
     expect(dicho).toEqual(['Quiero descansar']);
     expect(estado).toEqual(enPantalla('inicio'));
+  });
+});
+
+describe('navegación: «Solo Sí / No»', () => {
+  const SINO = estadoInicial('sino');
+  const enfermeraDicha = decir('Llamen a la enfermera, por favor', true);
+
+  it('empieza en «Solo Sí / No» si así se pide; si no, en Inicio', () => {
+    expect(SINO).toEqual({ vista: { tipo: 'tablero', pantalla: 'sino' }, refuerzo: null });
+    expect(estadoInicial('inicio')).toEqual(estadoInicial());
+  });
+
+  it('SN1: Sí a la izquierda, la enfermera arriba al medio y No a la derecha; centro y abajo libres; sin flechas', () => {
+    const v = armarVista(SINO, CTX);
+    expect(v.titulo).toBe('Sí o No');
+    expect(v.tono).toBe('normal');
+    expect(v.texto).toBeNull();
+    expect(v.objetivos).toEqual([
+      { id: 'si', etiqueta: 'Sí', clase: 'si', area: area(0, 0, 3), mirada: 'normal', icono: SI.icono, flecha: false },
+      {
+        id: 'enfermera', etiqueta: 'Llamen a la enfermera', clase: 'urgente', area: area(0, 1), mirada: 'normal',
+        icono: ENFERMERA.icono, flecha: false,
+      },
+      { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2, 3), mirada: 'normal', icono: NO.icono, flecha: false },
+    ]);
+    const ocupadas = ocupacion(v.objetivos.map((o) => o.area));
+    expect(ocupadas).toEqual([0, 1, 2, 0, null, 2, 0, null, 2]);
+    expect(ocupadas.flatMap((o, n) => (o === null ? [n] : []))).toEqual([4, 7]);
+  });
+
+  it('SN2: Sí dice «Sí» y se queda; mirar de nuevo dentro de la ventana dice «¡Sí, seguro!»', () => {
+    const r = elegir(SINO, 'si', 1000, CTX);
+    expect(r.efectos).toEqual([decir('Sí'), REDIBUJAR]);
+    expect(r.estado).toEqual(enPantalla('sino', { opcionId: 'si', hasta: 6000 }));
+    expect(armarVista(r.estado, CTX).objetivos[0].etiqueta).toBe('¡Sí, seguro!');
+    expect(elegir(r.estado, 'si', 3000, CTX)).toEqual({ estado: SINO, efectos: [decir('¡Sí, seguro!'), REDIBUJAR] });
+    expect(elegir(SINO, 'no', 1000, CTX)).toEqual({
+      estado: enPantalla('sino', { opcionId: 'no', hasta: 6000 }),
+      efectos: [decir('No'), REDIBUJAR],
+    });
+  });
+
+  it('SN3: la enfermera se dice ya y pide confirmación desde «Solo Sí / No», sin flechas', () => {
+    const r = elegir(SINO, 'enfermera', 1000, CTX);
+    expect(r).toEqual({ estado: confirmando('enfermera', 'sino', true, 16000), efectos: [enfermeraDicha, MOSTRAR] });
+    expect(armarVista(r.estado, CTX).objetivos.map((o) => [o.id, o.flecha])).toEqual([
+      ['si', false], ['urgente', false], ['no', false],
+    ]);
+  });
+
+  it('SN4: enfermera, confirmar después, Sí: vuelve a «Solo Sí / No», no a la pantalla de la enfermera', () => {
+    expect(elegir(confirmando('enfermera', 'sino'), 'si', 2000, CTX)).toEqual({ estado: SINO, efectos: [decir('Sí'), MOSTRAR] });
+    const { estado, dicho } = recorrer(['enfermera', 'si'], CTX, SINO);
+    expect(estado).toEqual(SINO);
+    expect(dicho).toEqual(['Llamen a la enfermera, por favor', 'Sí']);
+  });
+
+  it('SN5: enfermera, No: dice «No, me equivoqué», marca error y vuelve a «Solo Sí / No»', () => {
+    expect(elegir(confirmando('enfermera', 'sino'), 'no', 2000, CTX)).toEqual({
+      estado: SINO,
+      efectos: [decir('No, me equivoqué'), ERROR, MOSTRAR],
+    });
+  });
+
+  it('SN6: «¡Es urgente!» en la confirmación se dice ya y vuelve a «Solo Sí / No»', () => {
+    expect(elegir(confirmando('enfermera', 'sino'), 'urgente', 2000, CTX)).toEqual({
+      estado: SINO,
+      efectos: [decir('¡Es urgente! Vengan rápido, por favor', true), MOSTRAR],
+    });
+  });
+
+  it('SN7: la confirmación vencida vuelve en silencio a «Solo Sí / No»', () => {
+    const e = confirmando('enfermera', 'sino', true, 16000);
+    expect(vencer(e, 15999)).toEqual({ estado: e, efectos: [] });
+    expect(vencer(e, 16000)).toEqual({ estado: SINO, efectos: [MOSTRAR] });
+  });
+
+  it('SN8: con «no pedir», la enfermera se dice y se queda en «Solo Sí / No»', () => {
+    expect(elegir(SINO, 'enfermera', 1000, SIN_CONFIRMAR)).toEqual({ estado: SINO, efectos: [enfermeraDicha] });
+    const conRefuerzo = enPantalla('sino', { opcionId: 'si', hasta: 6000 });
+    expect(elegir(conRefuerzo, 'enfermera', 2000, SIN_CONFIRMAR)).toEqual({ estado: SINO, efectos: [enfermeraDicha, REDIBUJAR] });
+  });
+
+  it('SN9: lo que no está en la vista no hace nada', () => {
+    for (const id of ['dolor', 'volver', 'seguir', 'urgente', 'no-existe']) {
+      const r = elegir(SINO, id, 1000, CTX);
+      expect(r.estado).toBe(SINO);
+      expect(r.efectos).toEqual([]);
+    }
+  });
+
+  /** Todos los ids del vocabulario (también Seguir), para probar cada opción en cada vista. */
+  const TODOS_LOS_IDS = [...new Set([...Object.values(PANTALLAS).flatMap((p) => p.celdas.map((o) => o.id)), SEGUIR.id])];
+  /** Los 3 modos de confirmación × reforzar sí o no. */
+  const MODOS: ContextoNav[] = (['despues', 'antes', 'no'] as const).flatMap((confirmacion) =>
+    [true, false].map((reforzar) => ({ ...CTX, confirmacion, reforzar })),
+  );
+
+  /** Las vistas a las que se llega eligiendo cualquier cosa (a los 1 s o mucho después) y dejando vencer. */
+  function vistasAlcanzables(desde: EstadoNav, ctx: ContextoNav): Vista[] {
+    const vistos = new Map<string, EstadoNav>();
+    const pendientes = [desde];
+    while (pendientes.length) {
+      const e = pendientes.pop() as EstadoNav;
+      const clave = JSON.stringify(e);
+      if (vistos.has(clave)) continue;
+      vistos.set(clave, e);
+      for (const id of TODOS_LOS_IDS) {
+        for (const ahora of [1000, 1e9]) pendientes.push(elegir(e, id, ahora, ctx).estado);
+      }
+      pendientes.push(vencer(e, 2e9).estado);
+    }
+    return [...vistos.values()].map((e) => e.vista);
+  }
+  const deSoloSiNo = (v: Vista) =>
+    (v.tipo === 'tablero' && v.pantalla === 'sino') || (v.tipo === 'confirmar' && v.desde === 'sino');
+
+  it('SN10: recorrido exhaustivo: desde «Solo Sí / No» solo se llega a «Solo Sí / No» y a confirmar desde ahí', () => {
+    for (const ctx of MODOS) {
+      const vistas = vistasAlcanzables(SINO, ctx);
+      for (const v of vistas) expect(deSoloSiNo(v), `${ctx.confirmacion}/${ctx.reforzar}: ${JSON.stringify(v)}`).toBe(true);
+      expect(vistas.some((v) => v.tipo === 'confirmar')).toBe(ctx.confirmacion !== 'no');
+    }
+  });
+
+  it('SN11: nunca cambia solo de disposición: desde Inicio nunca se llega a «Solo Sí / No»', () => {
+    for (const ctx of MODOS) {
+      const vistas = vistasAlcanzables(estadoInicial(), ctx);
+      expect(vistas.some((v) => v.tipo === 'descanso')).toBe(true);
+      for (const v of vistas) expect(deSoloSiNo(v), JSON.stringify(v)).toBe(false);
+    }
   });
 });

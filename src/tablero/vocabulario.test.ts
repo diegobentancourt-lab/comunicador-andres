@@ -4,7 +4,8 @@ import {
   type Genero, type IdPantalla, type Opcion, type Pantalla,
 } from './vocabulario';
 
-const PANTALLAS_LISTA: Pantalla[] = Object.values(PANTALLAS);
+/** Las pantallas de 3×3 (sin otra disposición): para ellas valen I1–I13. «Solo Sí / No» tiene I14. */
+const PANTALLAS_LISTA: Pantalla[] = Object.values(PANTALLAS).filter((p) => p.disposicion === undefined);
 const SUBPANTALLAS = PANTALLAS_LISTA.filter((p) => p.id !== 'inicio');
 const GENEROS: Genero[] = ['masculino', 'femenino'];
 const FILA_FIJA = [0, 1, 2];
@@ -22,10 +23,10 @@ function normalizar(texto: string): string {
 }
 
 describe('vocabulario: invariantes', () => {
-  it('I1: hay 8 pantallas, cada una con 9 celdas no nulas', () => {
+  it('I1: hay 8 pantallas de 3×3, cada una con 9 celdas no nulas', () => {
     expect(PANTALLAS_LISTA).toHaveLength(8);
-    for (const [id, p] of Object.entries(PANTALLAS)) {
-      expect(p.id).toBe(id);
+    for (const [id, p] of Object.entries(PANTALLAS)) expect(p.id).toBe(id);
+    for (const p of PANTALLAS_LISTA) {
       expect(p.celdas).toHaveLength(9);
       for (const o of p.celdas) expect(o).toBeTruthy();
     }
@@ -161,6 +162,19 @@ describe('vocabulario: invariantes', () => {
       const pictos = p.celdas.map((o) => o.icono ?? `cuerpo:${String(o.cuerpo)}`);
       expect(new Set(pictos).size, `${p.id}: ${pictos.join(' ')}`).toBe(pictos.length);
     }
+  });
+
+  it('I14: «Solo Sí / No» tiene exactamente Sí, la enfermera y No, en ese orden, y ninguna opción la abre', () => {
+    const sino = PANTALLAS.sino;
+    expect(sino.titulo).toBe('Sí o No');
+    expect(sino.disposicion).toBe('columnas');
+    expect(sino.celdas).toHaveLength(3);
+    expect(sino.celdas[0]).toBe(SI);
+    expect(sino.celdas[1]).toBe(ENFERMERA);
+    expect(sino.celdas[2]).toBe(NO);
+    for (const o of [...Object.values(PANTALLAS).flatMap((p) => p.celdas), SEGUIR]) expect(o.abre).not.toBe('sino');
+    // Es la única pantalla con otra disposición.
+    expect(Object.values(PANTALLAS).filter((p) => p.disposicion !== undefined)).toEqual([sino]);
   });
 
   it('los pictogramas nunca forman parte de lo que se ve escrito ni de lo que se dice', () => {
