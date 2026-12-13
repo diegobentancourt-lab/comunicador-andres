@@ -22,37 +22,84 @@
   }
   #diag b { color: #222; font-weight: 600; }
   #diag .bad { color: #9a2b1f; }
-  #board {
-    position: absolute; left: 0; right: 0; bottom: 0;
-    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+
+  /* Uso: encabezado fino y el tablero de 3×3. Opaco: tapa el video cuando está oculto. */
+  #uso {
+    position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 10;
+    display: flex; flex-direction: column; background: #f4f1ea;
+  }
+  #encabezado {
+    flex: 0 0 auto; height: clamp(48px, 7vh, 72px);
+    display: flex; align-items: center; gap: 24px; padding: 0 24px;
+    font-size: clamp(18px, 3.2vh, 28px); white-space: nowrap; overflow: hidden;
+    background: #efebe2; border-bottom: 1px solid #ddd6c7;
+  }
+  #hTitulo { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+  #hUltima { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; color: #3d4752; }
+  #hEstado { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #9a2b1f; font-weight: 600; }
+  #tablero {
+    flex: 1 1 0; min-height: 0;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: 20px; padding: 20px;
+    font-size: 32px; /* se ajusta al tamaño de la celda desde ui/tablero.ts */
   }
-  .op {
+  .objetivo {
     position: relative; display: flex; align-items: center; justify-content: center;
-    text-align: center; padding: 12px;
-    font-size: clamp(24px, 3.6vw, 48px); font-weight: 600; line-height: 1.15;
+    min-width: 0; min-height: 0; padding: 8px 12px 16px;
+    text-align: center; font-weight: 600; line-height: 1.12;
     background: #fffdf8; border: 3px solid #b9b09c; border-radius: 22px; color: #222;
-    user-select: none; overflow: hidden;
+    -webkit-user-select: none; user-select: none; overflow: hidden;
   }
-  .op.si { background: #eaf3e6; border-color: #8fae84; }
-  .op.no { background: #f6e9e6; border-color: #c19a92; }
-  .op.urg { background: #fbf1dc; border-color: #c9a75b; }
-  .op .bar {
-    position: absolute; left: 0; bottom: 0; height: 14px; width: 0;
-    background: #5d7f9e;
+  .objetivo .contenido {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; max-width: 100%;
   }
-  .op.mirando { border-color: #5d7f9e; border-width: 6px; }
-  .op.elegido { background: #d9e6f2; border-color: #3f6487; border-width: 6px; }
+  .objetivo .etiqueta { max-width: 100%; overflow-wrap: break-word; }
+  .objetivo.alta .etiqueta { font-size: 1.4em; }
+  .objetivo.si { background: #eaf3e6; border-color: #8fae84; }
+  .objetivo.no { background: #f6e9e6; border-color: #c19a92; }
+  .objetivo.urgente { background: #fbf1dc; border-color: #c9a75b; }
+  .objetivo.categoria { background: #e9eef3; border-color: #a7b4c2; }
+  .objetivo.volver { background: #ecebe8; border-color: #b3b0a8; color: #333; }
+  .objetivo .bar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 14px;
+    background: #5d7f9e; transform: scaleX(0); transform-origin: left center;
+  }
+  .objetivo.mirando { border-color: #5d7f9e; border-width: 6px; }
+  .objetivo.elegido { background: #d9e6f2; border-color: #3f6487; border-width: 6px; }
+  /* Confirmación: la frase al medio, grande; no se elige. */
+  #tablero .texto {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 0; min-height: 0; padding: 12px; overflow: hidden; text-align: center;
+  }
+  #tablero .texto .principal { font-size: 1.25em; font-weight: 700; line-height: 1.15; overflow-wrap: break-word; }
+  #tablero .texto .ayuda { margin-top: 0.6em; font-size: 0.7em; color: #555; }
+
+  /* Descanso: tonos apagados, fondo oscuro y texto claro (contraste ≥ 7:1). */
+  body.descanso, body.descanso #uso { background: #2b3138; }
+  body.descanso #encabezado { background: #333a42; border-bottom-color: #46505b; color: #e6e9ec; }
+  body.descanso #hUltima { color: #c9d0d7; }
+  body.descanso #hEstado { color: #f5cdc6; }
+  body.descanso .objetivo { background: #3b4651; border-color: #5b6875; color: #e8eaed; }
+  body.descanso .objetivo.si { background: #36453a; border-color: #5f7a62; }
+  body.descanso .objetivo.no { background: #4a3b3b; border-color: #87635e; }
+  body.descanso .objetivo.urgente { background: #4a4232; border-color: #8f7a4a; }
+  body.descanso .objetivo.volver { background: #3d4652; border-color: #7d8fa3; }
+  body.descanso .objetivo.mirando { border-color: #9fb6cc; }
+  body.descanso .objetivo.elegido { background: #3a4858; border-color: #9fb6cc; }
+  body.descanso .objetivo .bar { background: #7f97ad; }
+
   #punto {
     position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px;
     border-radius: 50%; border: 3px solid #3f6487; background: rgba(93,127,158,0.25);
     pointer-events: none; display: none; z-index: 20;
   }
+  /* El video nunca va con display:none (Safari puede dejar de dar cuadros):
+     oculto queda detrás del tablero, que es opaco. */
   #video {
-    position: fixed; right: 12px; bottom: 12px; width: 160px; z-index: 15;
+    position: fixed; right: 12px; bottom: 12px; width: 160px; z-index: 5;
     transform: scaleX(-1); border-radius: 8px; border: 1px solid #a89f8c; background: #000;
-    display: none;
   }
+  #video.visible { z-index: 15; }
   #aviso {
     position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%);
     background: #fffdf8; border: 2px solid #b9b09c; border-radius: 16px;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prueba de mirada · fase 0</title>
+<title>Comunicador por mirada</title>
 </head>
 <body>
 
@@ -11,7 +11,7 @@
   <button id="bCamara">1. Encender cámara</button>
   <button id="bCalibrar" disabled>2. Calibrar mirada</button>
   <label><input type="checkbox" id="cMouse"> Usar mouse en vez de mirada</label>
-  <label>Tiempo de mirada <input type="range" id="rDwell" min="0.6" max="3" step="0.1" value="1.5"> <span id="tDwell">1,5 s</span></label>
+  <label>Tiempo de mirada <input type="range" id="rDwell" min="0.8" max="3" step="0.1" value="1.5"> <span id="tDwell">1,5 s</span></label>
   <button id="bPausa">Pausa (barra espaciadora)</button>
   <label>Voz <select id="sVoz"></select></label>
   <button id="bVoz">Probar voz</button>
@@ -32,16 +32,9 @@
   <span id="log"></span>
 </div>
 
-<div id="board">
-  <div class="op si" data-frase="Sí">Sí<div class="bar"></div></div>
-  <div class="op" data-frase="Tengo sed">Tengo sed<div class="bar"></div></div>
-  <div class="op urg" data-frase="Llamen a la enfermera, por favor">Llamen a la enfermera<div class="bar"></div></div>
-  <div class="op no" data-frase="No">No<div class="bar"></div></div>
-  <div class="op" data-frase="Tengo dolor">Tengo dolor<div class="bar"></div></div>
-  <div class="op" data-frase="Tengo frío">Tengo frío<div class="bar"></div></div>
-  <div class="op" data-frase="Quiero descansar">Quiero descansar<div class="bar"></div></div>
-  <div class="op" data-frase="Tengo calor">Tengo calor<div class="bar"></div></div>
-  <div class="op" data-frase="Gracias">Gracias<div class="bar"></div></div>
+<div id="uso">
+  <header id="encabezado"><span id="hTitulo"></span><span id="hUltima"></span><span id="hEstado"></span></header>
+  <div id="tablero"></div>
 </div>
 
 <div id="punto"></div>

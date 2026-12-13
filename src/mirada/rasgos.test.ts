@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aperturaOjos, parpadeando, rasgosMirada, type PuntoCara } from './rasgos';
+import { aperturaOjos, DetectorParpadeo, parpadeando, rasgosMirada, type PuntoCara } from './rasgos';
 
 interface Pose {
   /** Desplazamiento de la cara en la imagen. */
@@ -76,5 +76,54 @@ describe('parpadeo', () => {
     expect(parpadeando(cara({ apertura: 0.3 }))).toBe(false);
     expect(parpadeando(cara({ apertura: 0.05 }))).toBe(true);
     expect(parpadeando(cara({ apertura: 0.2 }), 0.25)).toBe(true);
+  });
+});
+
+describe('DetectorParpadeo', () => {
+  /** Detector que ya vio `n` cuadros con esta apertura. */
+  const conAperturas = (apertura: number, n = 150) => {
+    const d = new DetectorParpadeo();
+    for (let i = 0; i < n; i++) d.actualizar(apertura);
+    return d;
+  };
+
+  it('con ojos normales (0,3) el umbral es 0,12 y 0,05 es parpadeo', () => {
+    const d = conAperturas(0.3);
+    expect(d.mediana).toBeCloseTo(0.3);
+    expect(d.umbral).toBeCloseTo(0.12);
+    expect(d.actualizar(0.05)).toBe(true);
+    expect(d.actualizar(0.3)).toBe(false);
+  });
+
+  it('con ojos entrecerrados (mediana 0,16) el umbral baja a ≈ 0,088', () => {
+    const d = conAperturas(0.16);
+    expect(d.umbral).toBeCloseTo(0.088);
+    expect(d.actualizar(0.14)).toBe(false);
+    expect(d.actualizar(0.04)).toBe(true);
+  });
+
+  it('con los ojos cerrados 150 cuadros el umbral no baja de 0,08 y siguen contando como cerrados', () => {
+    const d = conAperturas(0.3);
+    let cerrados = 0;
+    for (let i = 0; i < 150; i++) if (d.actualizar(0.03)) cerrados++;
+    expect(cerrados).toBe(150);
+    expect(d.mediana).toBeCloseTo(0.03);
+    expect(d.umbral).toBeCloseTo(0.08);
+  });
+
+  it('con menos de 15 muestras el umbral es 0,12', () => {
+    const d = new DetectorParpadeo();
+    expect(d.umbral).toBeCloseTo(0.12);
+    expect(d.mediana).toBeNull();
+    for (let i = 0; i < 14; i++) d.actualizar(0.16);
+    expect(d.umbral).toBeCloseTo(0.12);
+    expect(d.actualizar(0.1)).toBe(false);
+    expect(d.umbral).toBeCloseTo(0.088);
+  });
+
+  it('solo mira las últimas aperturas', () => {
+    const d = conAperturas(0.3);
+    for (let i = 0; i < 150; i++) d.actualizar(0.16);
+    expect(d.mediana).toBeCloseTo(0.16);
   });
 });

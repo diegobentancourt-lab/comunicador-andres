@@ -67,3 +67,59 @@ export function parpadeando(p: PuntoCara[], umbral = 0.12): boolean {
   if (p.length < 478) return false;
   return aperturaOjos(p) < umbral;
 }
+
+export interface OpcionesParpadeo {
+  /** Cuántas aperturas recientes se miran. */
+  muestras?: number;
+  /** Fracción de la apertura habitual (mediana) por debajo de la cual el ojo está cerrado. */
+  factor?: number;
+  minimo?: number;
+  maximo?: number;
+}
+
+/** Con menos aperturas que esto todavía no hay mediana confiable: se usa el máximo. */
+const MUESTRAS_MINIMAS = 15;
+
+/**
+ * Parpadeo con umbral propio: acotar(0,55 × mediana de las últimas 150
+ * aperturas, 0,08, 0,12). Con un párpado caído o los ojos entrecerrados el
+ * umbral fijo de 0,12 tomaría todo como parpadeo. Los ojos cerrados (< 0,08)
+ * siempre cuentan, aunque estén cerrados mucho rato.
+ */
+export class DetectorParpadeo {
+  private readonly cantidad: number;
+  private readonly factor: number;
+  private readonly minimo: number;
+  private readonly maximo: number;
+  private readonly aperturas: number[] = [];
+  private siguiente = 0;
+  private medianaActual: number | null = null;
+
+  constructor({ muestras = 150, factor = 0.55, minimo = 0.08, maximo = 0.12 }: OpcionesParpadeo = {}) {
+    this.cantidad = muestras;
+    this.factor = factor;
+    this.minimo = minimo;
+    this.maximo = maximo;
+  }
+
+  /** Mediana de las aperturas recientes (null si todavía no hay). */
+  get mediana(): number | null {
+    return this.medianaActual;
+  }
+
+  get umbral(): number {
+    if (this.medianaActual === null || this.aperturas.length < MUESTRAS_MINIMAS) return this.maximo;
+    return Math.min(this.maximo, Math.max(this.minimo, this.factor * this.medianaActual));
+  }
+
+  /** Suma la apertura de este cuadro; true = ojos cerrados en este cuadro. */
+  actualizar(apertura: number): boolean {
+    if (this.aperturas.length < this.cantidad) this.aperturas.push(apertura);
+    else this.aperturas[this.siguiente] = apertura;
+    this.siguiente = (this.siguiente + 1) % this.cantidad;
+    const orden = [...this.aperturas].sort((a, b) => a - b);
+    const m = Math.floor(orden.length / 2);
+    this.medianaActual = orden.length % 2 ? orden[m] : (orden[m - 1] + orden[m]) / 2;
+    return apertura < this.umbral;
+  }
+}
