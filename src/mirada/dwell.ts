@@ -4,7 +4,7 @@
 //   la barra queda quieta y sigue al volver.
 // - "Salir y volver": lo recién elegido, y lo que esté bajo la mirada al
 //   cambiar de pantalla, no se elige hasta que la mirada sale y vuelve.
-// - Espera: después de elegir, nada carga por un rato.
+// - Espera: después de elegir, nada carga por un rato, aunque cambie la pantalla.
 
 export interface OpcionesDwell<T> {
   /** Tiempo de mirada normal para elegir (ms). */
@@ -55,7 +55,10 @@ export class SelectorDwell<T> {
     this.opciones = { ...this.opciones, ...cambios };
   }
 
-  /** Olvida objetivo, progreso, candidato, bloqueos y espera; conserva la configuración. */
+  /**
+   * Olvida objetivo, progreso, candidato, bloqueos y espera; conserva la configuración.
+   * Es para la pausa o la cara perdida: lo único que borra la espera después de elegir.
+   */
   reiniciar(): void {
     this.ultimaActualizacion = null;
     this.soltarObjetivo();
@@ -65,12 +68,16 @@ export class SelectorDwell<T> {
   }
 
   /**
-   * Como reiniciar(), y además bloquea todo lo que esté bajo la mirada hasta
-   * `ahora + toleranciaMs`. Así lo que se mira al cambiar de pantalla (o lo que
-   * aparece enseguida al salir del hueco entre celdas) no se elige sin salir y volver.
+   * Como reiniciar(), pero conserva la espera después de elegir, y además bloquea
+   * todo lo que esté bajo la mirada hasta `ahora + toleranciaMs`. Así lo que se
+   * mira al cambiar de pantalla (o lo que aparece enseguida al salir del hueco
+   * entre celdas) no se elige sin salir y volver, y una elección que cambia de
+   * pantalla igual tiene su espera.
    */
   exigirSalida(ahora: number): void {
+    const espera = this.esperaHasta;
     this.reiniciar();
+    this.esperaHasta = espera;
     this.bloquearHasta = ahora + this.opciones.toleranciaMs;
   }
 

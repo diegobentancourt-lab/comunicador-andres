@@ -121,12 +121,24 @@ describe('SelectorDwell', () => {
     expect(recorrer(s, [[null, 350], ['B', 2000]])).toEqual(['B@1400']);
   });
 
-  it('S6: exigirSalida empieza de cero: olvida la espera y lo bloqueado antes', () => {
+  it('S6: exigirSalida mantiene la espera después de elegir', () => {
+    const s = nuevo();
+    expect(recorrer(s, [['A', 1000]])).toEqual(['A@1000']);
+    // La elección cambia de pantalla: la espera de 1 s sigue corriendo.
+    s.exigirSalida(1000);
+    // B no estaba bajo la mirada al cambiar, pero durante la espera no carga.
+    expect(recorrer(s, [[null, 1350], ['B', 1950]], 1050)).toEqual([]);
+    expect(s.actualizar('B', 1990)).toEqual({ objetivo: null, progreso: 0, elegido: null, bloqueado: true });
+    // Pasada la espera, B carga normal y se elige 1000 ms después.
+    expect(recorrer(s, [['B', 3500]], 2000)).toEqual(['B@3000']);
+  });
+
+  it('S6: exigirSalida olvida lo bloqueado de la pantalla anterior, pero no la espera', () => {
     const s = nuevo();
     expect(recorrer(s, [['A', 1000]])).toEqual(['A@1000']);
     s.exigirSalida(1000);
-    // A ya no está bloqueado y no queda espera: carga desde los 1400 ms.
-    expect(recorrer(s, [[null, 1350], ['A', 2500]], 1050)).toEqual(['A@2400']);
+    // A no estaba bajo la mirada al cambiar: no hace falta salir de A, solo esperar.
+    expect(recorrer(s, [[null, 1350], ['A', 3500]], 1050)).toEqual(['A@3000']);
   });
 
   it('S1: tiempoDe da 3000 para el objetivo de mirada larga', () => {
