@@ -24,7 +24,9 @@ import { crearSelector, type Selector } from './mirada/dwell';
 import { crearFiltro, umbralSalto, type FiltroMirada } from './mirada/filtro';
 import { elegirModelo, medianasPorVentana, nombreVariante, predecir, type Modelo } from './mirada/modelo';
 import { margenHisteresis, objetivoCercano, ocupacion, type Rect } from './mirada/objetivo';
-import { armarMapa, medirCelda, recomendar, textoMapa, type MapaPrecision, type PrecisionCelda } from './mirada/precision';
+import {
+  armarMapa, calidadCalibracion, celdaDeCalibracion, medirCelda, recomendar, sigmaCrudaDeCuadros, textoMapa, type MapaPrecision,
+} from './mirada/precision';
 import {
   aperturaOjos, aperturaPorOjo, aperturasPorFila, DetectorParpadeo, distanciaEntreOjos, rasgosCompletos, umbralDeFila,
   type PuntoCara,
@@ -445,6 +447,7 @@ async function encenderCamara(): Promise<void> {
     preparacion.habilitarRecentrarYMedir(estado.modelo !== null);
   } catch (e) {
     anotarError(e);
+    estado.camaraLista = false;
     preparacion.habilitarCamara(true);
   }
 }
@@ -570,15 +573,13 @@ async function calibrar(): Promise<void> {
     return;
   }
   const modelo = eleccion.modelo;
-  // Mapa de la calibración: el corrimiento dejando el punto afuera y la σ del modelo completo.
-  const celdas = puntos.map((p, i): PrecisionCelda | null => {
-    const predichos = p.muestras.map((m) => predecir(modelo, m.rasgos));
-    const c = medirCelda({ centro: p, puntos: predichos, crudos: predichos });
-    const corrimiento = eleccion.corrimientos[i];
-    return c && corrimiento ? { ...c, corrimiento } : c;
-  });
+  // Mapa de la calibración: el corrimiento dejando el punto afuera y la σ cuadro a cuadro
+  // (todos los cuadros sin parpadeo, con el modelo completo y el filtro en uso).
+  const cuadros = puntos.map((p) => p.cuadros.map((m) => ({ t: m.t, crudo: predecir(modelo, m.rasgos) })));
+  const filtroCalib = crearFiltro(ajustes.suavizado, umbralSalto(sigmaCrudaDeCuadros(cuadros), tablero.celda()));
+  const celdas = puntos.map((p, i) => celdaDeCalibracion(p, cuadros[i], filtroCalib, eleccion.corrimientos[i] ?? null));
   const fecha = new Date();
-  const mapa = armarMapa(celdas, tablero.celda(), 'calibracion', fecha.toISOString());
+  const mapa = armarMapa(celdas, tablero.celda(), 'calibracion', fecha.toISOString(), eleccion.puntaje);
   const centrosY = [0, 3, 6].map((i) => centro(tablero.rejilla()[i]).y);
   const aperturas = aperturasPorFila(puntos.flatMap((p) => p.muestras.map((m) => ({ y: p.y, apertura: m.apertura }))), centrosY);
   const calib: CalibracionGuardada = {
@@ -589,7 +590,7 @@ async function calibrar(): Promise<void> {
     rehechos: r.rehechos,
     descartados: puntos.map(porcentaje),
     aperturas: aperturas.centrosY.length ? aperturas : null,
-    sigma: { cruda: mapa.sigmaCruda, filtrada: null },
+    sigma: { cruda: mapa.sigmaCruda, filtrada: mapa.sigma },
     mapa,
   };
   guardarCalibracion(almacen, calib);
@@ -597,7 +598,8 @@ async function calibrar(): Promise<void> {
   estado.cargada = false;
   estado.ultimaPrecision = performance.now();
   const calibrado = `Calibrado ${hora(fecha)} · ${nombreVariante(modelo.variante)} · ${errorTexto(calib.errorEstimadoPx)}`;
-  preparacion.estadoCalibracion(calibrado);
+  const floja = calidadCalibracion(calib.errorEstimadoPx, tablero.celda());
+  preparacion.estadoCalibracion(floja ? `${calibrado}. ${floja}` : calibrado, floja !== null);
   setDiag('dEstado', 'calibrado');
   log(calibrado);
 }
@@ -690,10 +692,11 @@ if (guardada) {
   if (calibracionCompatible(guardada, pantallaActual())) {
     usarCalibracion(guardada);
     estado.cargada = true;
-    preparacion.estadoCalibracion(
+    const floja = calidadCalibracion(guardada.errorEstimadoPx, tablero.celda());
+    const texto =
       `Calibración guardada del ${diaHora(new Date(guardada.fecha))} · ${nombreVariante(guardada.modelo.variante)} · ` +
-        `error estimado ${Math.round(guardada.errorEstimadoPx)} px`,
-    );
+      `error estimado ${Math.round(guardada.errorEstimadoPx)} px`;
+    preparacion.estadoCalibracion(floja ? `${texto}. ${floja}` : texto, floja !== null);
   } else {
     preparacion.estadoCalibracion(TEXTOS_MAIN.otraPantalla, true);
   }
@@ -723,6 +726,7 @@ function datosDiagnostico(): DatosDiagnostico {
     vista: { ancho: window.innerWidth, alto: window.innerHeight },
     pantallaCompleta: enPantallaCompleta(),
     camara: {
+      estado: camara ? 'encendida' : estado.camaraLista ? 'cargando' : 'apagada',
       simd: camara ? camara.simd : null,
       webgl2,
       procesadorPedido: 'CPU',

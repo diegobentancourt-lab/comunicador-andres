@@ -62,6 +62,8 @@ export interface DatosDiagnostico {
   vista: Tamano;
   pantallaCompleta: boolean;
   camara: {
+    /** Si la cámara está prendida: apagada, los datos de la cámara dicen «cámara apagada». */
+    estado: 'apagada' | 'cargando' | 'encendida';
     /** null mientras MediaPipe no cargó. */
     simd: boolean | null;
     webgl2: boolean | null;
@@ -267,18 +269,22 @@ function navegadorYPantalla(d: DatosDiagnostico): string[] {
 
 function camaraYRendimiento(c: DatosDiagnostico['camara']): string[] {
   const porOjo = c.aperturaPorOjo;
+  // Con la cámara apagada no hay nada que medir: se dice, en lugar de «sin dato».
+  const apagada = c.estado !== 'encendida' ? `cámara ${c.estado}` : null;
+  const deCamara = (texto: string) => apagada ?? texto;
   return [
-    `SIMD: ${siNo(c.simd)}`,
+    `Cámara: ${c.estado}`,
+    `SIMD: ${deCamara(siNo(c.simd))}`,
     `WebGL2: ${siNo(c.webgl2)}`,
-    `Procesador: pedido ${c.procesadorPedido} · activo ${c.procesadorActivo ?? SIN_DATO}`,
+    `Procesador: pedido ${c.procesadorPedido} · activo ${deCamara(c.procesadorActivo ?? SIN_DATO)}`,
     `Resolución pedida: ${numero(c.resolucionPedida)} px de ancho`,
-    `Video: ${c.video ? tamano(c.video) : SIN_DATO}`,
-    `Cuadros por segundo: ${numero(c.cuadrosPorSegundo, 1)}`,
-    `Ms por cuadro: ${numero(c.msPorCuadro)}`,
-    `Distancia estimada: ${conUnidad(c.distanciaCm, 'cm')}`,
-    `Cuadros con parpadeo: ${conUnidad(c.parpadeoPorcentaje, '%', 1)}`,
-    `Apertura de ojos: mediana ${numero(c.medianaApertura, 3)} · umbral de parpadeo ${numero(c.umbralParpadeo, 3)}`,
-    `Apertura por ojo: ${porOjo ? `A ${numero(porOjo.a, 3)} · B ${numero(porOjo.b, 3)}` : SIN_DATO}`,
+    `Video: ${deCamara(c.video ? tamano(c.video) : SIN_DATO)}`,
+    `Cuadros por segundo: ${deCamara(numero(c.cuadrosPorSegundo, 1))}`,
+    `Ms por cuadro: ${deCamara(numero(c.msPorCuadro))}`,
+    `Distancia estimada: ${deCamara(conUnidad(c.distanciaCm, 'cm'))}`,
+    `Cuadros con parpadeo: ${deCamara(conUnidad(c.parpadeoPorcentaje, '%', 1))}`,
+    `Apertura de ojos: ${apagada ?? `mediana ${numero(c.medianaApertura, 3)} · umbral de parpadeo ${numero(c.umbralParpadeo, 3)}`}`,
+    `Apertura por ojo: ${deCamara(porOjo ? `A ${numero(porOjo.a, 3)} · B ${numero(porOjo.b, 3)}` : SIN_DATO)}`,
   ];
 }
 

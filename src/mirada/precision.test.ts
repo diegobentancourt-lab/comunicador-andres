@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Punto } from './calibracion';
+import { crearFiltro, type FiltroMirada } from './filtro';
 import {
-  armarMapa, medirCelda, recomendar, textoMapa, veredicto, type MapaPrecision, type PrecisionCelda,
+  armarMapa, calidadCalibracion, celdaDeCalibracion, medirCelda, recomendar, sigmaCrudaDeCuadros, textoMapa, veredicto,
+  TEXTO_CALIBRACION_FLOJA, type CuadroPredicho, type MapaPrecision, type PrecisionCelda,
 } from './precision';
 
 /** Celda del 3×3 en la pantalla de 1440×900. */
@@ -158,5 +160,90 @@ describe('contrato con el diagnóstico (4.5)', () => {
     const mapa: MapaPrecision = armarMapa(nueve(20, 10), CELDA, 'medicion', FECHA);
     const diag: MapaDiag = mapa;
     expect(diag.veredictoCelda).toHaveLength(9);
+  });
+});
+
+describe('calibración: σ cuadro a cuadro y veredicto con el error estimado', () => {
+  /** Ruido normal reproducible (LCG + Box-Muller). */
+  function ruido(semilla: number): () => number {
+    let s = semilla;
+    const u = () => ((s = (s * 1664525 + 1013904223) % 4294967296) + 1) / 4294967297;
+    return () => Math.sqrt(-2 * Math.log(u())) * Math.cos(2 * Math.PI * u());
+  }
+  /** 60 cuadros a 30 por segundo alrededor de `c`, con σ por eje. */
+  function cuadrosAlrededor(c: Punto, sigma: number, semilla: number): CuadroPredicho[] {
+    const n = ruido(semilla);
+    return Array.from({ length: 60 }, (_, i) => ({ t: 1000 + i * 33.3, crudo: { x: c.x + sigma * n(), y: c.y + sigma * n() } }));
+  }
+  const identidad: FiltroMirada = { filtrar: (p) => p, reiniciar: () => {} };
+  const centro = { x: 720, y: 450 };
+
+  it('sin filtro, la σ es la de todos los cuadros (≈ la del ruido), no la de medianas por ventana', () => {
+    const cuadros = cuadrosAlrededor(centro, 40, 7);
+    const c = celdaDeCalibracion(centro, cuadros, identidad, { x: 62, y: -42 })!;
+    expect(c.sigma.x).toBeGreaterThan(30);
+    expect(c.sigma.x).toBeLessThan(50);
+    expect(c.sigma.y).toBeGreaterThan(30);
+    expect(c.sigma).toEqual(c.sigmaCruda);
+    expect(c.corrimiento).toEqual({ x: 62, y: -42 });
+    expect(c.n).toBe(60);
+  });
+
+  it('con el filtro en uso, la σ filtrada es menor que la cruda pero no se achica a unos pocos px', () => {
+    const cuadros = cuadrosAlrededor(centro, 40, 11).reverse(); // el orden de llegada no importa
+    const c = celdaDeCalibracion(centro, cuadros, crearFiltro('normal', 100), null)!;
+    expect(c.sigma.x).toBeLessThan(c.sigmaCruda.x);
+    expect(c.sigma.x).toBeGreaterThan(5);
+    expect(c.sigma.y).toBeGreaterThan(5);
+  });
+
+  it('sigmaCrudaDeCuadros: mediana por eje de los puntos con datos; null sin ninguno', () => {
+    const puntos = [10, 40, 70].map((sigma, i) => cuadrosAlrededor(centro, sigma, i + 1));
+    const s = sigmaCrudaDeCuadros([...puntos, cuadrosAlrededor(centro, 500, 9).slice(0, 4)])!;
+    expect(s.x).toBeGreaterThan(30);
+    expect(s.x).toBeLessThan(50);
+    expect(sigmaCrudaDeCuadros([[]])).toBeNull();
+  });
+
+  // El caso de la primera prueba con la cámara: error estimado 151 px, celda de 453 × 253,
+  // y una σ de 2–4 px que salía de medianas de las ventanas más quietas.
+  const celdasDelCaso = Array.from({ length: 9 }, (_, i): PrecisionCelda => ({
+    corrimiento: { x: i % 2 ? 62 : -62, y: i % 3 ? -42 : 42 },
+    sigma: { x: 2, y: 4 },
+    sigmaCruda: { x: 3, y: 3 },
+    n: 20,
+  }));
+  const CELDA_CASO = { ancho: 453, alto: 253 };
+
+  it('sin el error estimado, esa σ chica daba «bien» en los dos ejes', () => {
+    const m = armarMapa(celdasDelCaso, CELDA_CASO, 'calibracion', FECHA);
+    expect(m.veredicto).toEqual({ x: 'bien', y: 'bien' });
+  });
+
+  it('con el error estimado, un eje no es «bien» si el error pasa la mitad del lado', () => {
+    const m = armarMapa(celdasDelCaso, CELDA_CASO, 'calibracion', FECHA, 151);
+    expect(m.veredicto.x).toBe('bien'); // 151 ≤ 453 / 2
+    expect(m.veredicto.y).toBe('justo'); // 151 > 253 / 2, pero ≤ 1,25 × 253 / 2
+    expect(armarMapa(celdasDelCaso, CELDA_CASO, 'calibracion', FECHA, 200).veredicto.y).toBe('mal');
+    expect(armarMapa(celdasDelCaso, CELDA_CASO, 'calibracion', FECHA, 100).veredicto).toEqual({ x: 'bien', y: 'bien' });
+  });
+
+  it('con la σ cuadro a cuadro del caso, el mínimo de Feit crece y el vertical deja de ser «bien»', () => {
+    const celdas = Array.from({ length: 9 }, (_, i) =>
+      celdaDeCalibracion(centro, cuadrosAlrededor(centro, 40, 20 + i), identidad, celdasDelCaso[i].corrimiento));
+    const m = armarMapa(celdas, CELDA_CASO, 'calibracion', FECHA, 151);
+    expect(m.sigma.x).toBeGreaterThan(30);
+    expect(m.tamanoMinimo.y).toBeGreaterThan(200); // con σ 4 era 2(42 + 8) = 100
+    expect(m.veredicto.y).not.toBe('bien');
+  });
+
+  it('calidadCalibracion: floja si el error pasa 1/4 del lado menor de la celda', () => {
+    expect(calidadCalibracion(151, CELDA_CASO)).toBe(TEXTO_CALIBRACION_FLOJA);
+    expect(calidadCalibracion(63, CELDA_CASO)).toBeNull();
+    expect(calidadCalibracion(64, CELDA_CASO)).toBe(TEXTO_CALIBRACION_FLOJA);
+    expect(calidadCalibracion(NaN, CELDA_CASO)).toBe(TEXTO_CALIBRACION_FLOJA);
+    expect(TEXTO_CALIBRACION_FLOJA).toBe(
+      'La calibración salió floja: probá con más luz de frente, la cara a ~55 cm y la compu a la altura de los ojos, y calibrá de nuevo.',
+    );
   });
 });

@@ -25,6 +25,7 @@ function datos(): DatosDiagnostico {
     vista: { ancho: 1440, alto: 789 },
     pantallaCompleta: true,
     camara: {
+      estado: 'encendida',
       simd: false,
       webgl2: true,
       procesadorPedido: 'CPU',
@@ -113,6 +114,7 @@ describe('armarDiagnostico', () => {
         'Pantalla completa: sí',
         '',
         '[Cámara y rendimiento]',
+        'Cámara: encendida',
         'SIMD: no',
         'WebGL2: sí',
         'Procesador: pedido CPU · activo CPU',
@@ -234,6 +236,40 @@ describe('armarDiagnostico', () => {
     }
   });
 
+  it('con la cámara apagada lo dice en cada dato de la cámara, en lugar de «sin dato»', () => {
+    const d = datos();
+    d.camara = {
+      ...d.camara,
+      estado: 'apagada',
+      simd: null,
+      procesadorActivo: null,
+      video: null,
+      cuadrosPorSegundo: null,
+      msPorCuadro: null,
+      distanciaCm: null,
+      parpadeoPorcentaje: null,
+      medianaApertura: null,
+      umbralParpadeo: null,
+      aperturaPorOjo: null,
+    };
+    const lineas = armarDiagnostico(d).split('\n');
+    for (const linea of [
+      'Cámara: apagada',
+      'SIMD: cámara apagada',
+      'WebGL2: sí',
+      'Procesador: pedido CPU · activo cámara apagada',
+      'Video: cámara apagada',
+      'Cuadros por segundo: cámara apagada',
+      'Ms por cuadro: cámara apagada',
+      'Distancia estimada: cámara apagada',
+      'Cuadros con parpadeo: cámara apagada',
+      'Apertura de ojos: cámara apagada',
+      'Apertura por ojo: cámara apagada',
+    ]) {
+      expect(lineas).toContain(linea);
+    }
+  });
+
   it('el mapa de la calibración, la selección que acumula, «Solo Sí / No» y el mouse con ruido', () => {
     const d = datos();
     if (d.mapa) d.mapa.origen = 'calibracion';
@@ -289,6 +325,7 @@ describe('armarDiagnostico', () => {
       'ajustes.suavizado',
       'ajustes.tablero',
       'calibracion.fecha',
+      'camara.estado',
       'camara.procesadorActivo',
       'camara.procesadorPedido',
       'mapa.fecha',

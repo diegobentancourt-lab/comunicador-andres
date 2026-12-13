@@ -40,6 +40,8 @@ export interface PuntoMedido {
   y: number;
   /** La sub-ventana más quieta, sin parpadeos (vacía si no hubo datos). */
   muestras: MuestraCalib[];
+  /** Todos los cuadros juntados, sin parpadeos: de acá sale la σ cuadro a cuadro. */
+  cuadros: MuestraCalib[];
   dispersion: number;
   /** La mirada no se quedó quieta antes del máximo: conviene rehacerlo. */
   marcado: boolean;
@@ -139,6 +141,7 @@ export function crearCalibrador(el: { capa: HTMLElement; blanco: HTMLElement; te
       x: p.x,
       y: p.y,
       muestras: mejor ? mejor.muestras : [],
+      cuadros: quedan,
       dispersion: mejor ? mejor.dispersion : Infinity,
       marcado,
       descartados,

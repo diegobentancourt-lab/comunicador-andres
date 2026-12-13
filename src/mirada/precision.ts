@@ -4,6 +4,7 @@
 // dispersión. La recomendación es para el cuidador: nunca cambia nada sola.
 
 import type { Punto } from './calibracion';
+import type { FiltroMirada } from './filtro';
 
 export type Veredicto = 'bien' | 'justo' | 'mal';
 
@@ -91,6 +92,44 @@ export function medirCelda(m: MedidaCelda): PrecisionCelda | null {
   };
 }
 
+/** Un cuadro de la calibración: su hora (ms) y lo que predice el modelo para él. */
+export interface CuadroPredicho {
+  t: number;
+  crudo: Punto;
+}
+
+/**
+ * Una celda de la calibración. La σ sale cuadro a cuadro (Feit): cada cuadro
+ * pasa por `filtro`, el del suavizado en uso, y se mide la dispersión de lo
+ * filtrado; la cruda, de lo predicho sin filtrar. Nunca de medianas de las
+ * ventanas más quietas, que la achican. El corrimiento es el de dejar el punto
+ * afuera (`corrimientoFuera`), si lo hay.
+ */
+export function celdaDeCalibracion(
+  centro: Punto,
+  cuadros: readonly CuadroPredicho[],
+  filtro: FiltroMirada,
+  corrimientoFuera: Punto | null,
+): PrecisionCelda | null {
+  const orden = cuadros.filter((c) => finito(c.crudo)).sort((a, b) => a.t - b.t);
+  filtro.reiniciar();
+  const puntos = orden.map((c) => filtro.filtrar(c.crudo, c.t));
+  const c = medirCelda({ centro, puntos, crudos: orden.map((q) => q.crudo) });
+  return c && corrimientoFuera ? { ...c, corrimiento: { ...corrimientoFuera } } : c;
+}
+
+/**
+ * σ cruda de la calibración, antes de armar el filtro (su umbral de salto sale
+ * de ella): por eje, la mediana de las σ de los puntos con datos; null sin ninguno.
+ */
+export function sigmaCrudaDeCuadros(puntos: readonly (readonly CuadroPredicho[])[]): Punto | null {
+  const sigmas = puntos
+    .map((cs) => cs.map((c) => c.crudo).filter(finito))
+    .filter((cs) => cs.length >= PUNTOS_MINIMOS)
+    .map((cs) => ({ x: desvioRobusto(cs.map((p) => p.x)), y: desvioRobusto(cs.map((p) => p.y)) }));
+  return sigmas.length ? { x: mediana(sigmas.map((s) => s.x)), y: mediana(sigmas.map((s) => s.y)) } : null;
+}
+
 /** S ≤ lado: bien; S ≤ 1,25 × lado: justo; si no (o sin número), mal. */
 export function veredicto(S: number, lado: number): Veredicto {
   if (S <= lado) return 'bien';
@@ -108,12 +147,15 @@ const peor = (a: Veredicto, b: Veredicto): Veredicto => (GRAVEDAD[a] >= GRAVEDAD
  * Junta las celdas medidas en un mapa. Por eje: O = mediana de |corrimiento|,
  * σ = mediana de las σ y S = 2(O + 2σ). Sin ninguna celda con datos los
  * números quedan en 0 y el veredicto es «mal»: nunca se dice «bien» sin medir.
+ * Con `errorEstimadoPx` (el de dejar uno afuera, al calibrar) un eje tampoco
+ * es mejor que lo que da ese error: si pasa la mitad del lado, no es «bien».
  */
 export function armarMapa(
   celdas: readonly (PrecisionCelda | null)[],
   celda: { ancho: number; alto: number },
   origen: MapaPrecision['origen'],
   fecha: string,
+  errorEstimadoPx?: number,
 ): MapaPrecision {
   const con = celdas.filter((c): c is PrecisionCelda => c !== null);
   const med = (f: (c: PrecisionCelda) => number) => (con.length ? mediana(con.map(f)) : 0);
@@ -121,6 +163,9 @@ export function armarMapa(
   const sigma = { x: med((c) => c.sigma.x), y: med((c) => c.sigma.y) };
   const sigmaCruda = { x: med((c) => c.sigmaCruda.x), y: med((c) => c.sigmaCruda.y) };
   const tamanoMinimo = { x: tamano(corrimiento.x, sigma.x), y: tamano(corrimiento.y, sigma.y) };
+  // Error ≤ lado/2: bien; ≤ 1,25 × lado/2: justo; si no, mal (como S con S = 2 × error).
+  const ejeConError = (S: number, lado: number): Veredicto =>
+    errorEstimadoPx === undefined ? veredicto(S, lado) : peor(veredicto(S, lado), veredicto(2 * errorEstimadoPx, lado));
   return {
     origen,
     fecha,
@@ -132,7 +177,7 @@ export function armarMapa(
     tamanoMinimo,
     celda: { ancho: celda.ancho, alto: celda.alto },
     veredicto: con.length
-      ? { x: veredicto(tamanoMinimo.x, celda.ancho), y: veredicto(tamanoMinimo.y, celda.alto) }
+      ? { x: ejeConError(tamanoMinimo.x, celda.ancho), y: ejeConError(tamanoMinimo.y, celda.alto) }
       : { x: 'mal', y: 'mal' },
     veredictoCelda: celdas.map((c) =>
       c
@@ -142,6 +187,17 @@ export function armarMapa(
         )
         : null),
   };
+}
+
+/** Error estimado mayor que esta fracción del lado menor de la celda: la calibración salió floja. */
+const CALIBRACION_FLOJA = 0.25;
+export const TEXTO_CALIBRACION_FLOJA =
+  'La calibración salió floja: probá con más luz de frente, la cara a ~55 cm y la compu a la altura de los ojos, y calibrá de nuevo.';
+
+/** El consejo si la calibración salió floja; null si está bien. */
+export function calidadCalibracion(errorEstimadoPx: number, celda: { ancho: number; alto: number }): string | null {
+  const floja = !(errorEstimadoPx <= CALIBRACION_FLOJA * Math.min(celda.ancho, celda.alto));
+  return floja ? TEXTO_CALIBRACION_FLOJA : null;
 }
 
 /**
