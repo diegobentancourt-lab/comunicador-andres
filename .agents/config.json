@@ -2,7 +2,7 @@
   "attribution": "off",
   "commit_guard": "on",
   "workflow": "lean",
-  "push_guard": "on",
+  "push_guard": "off",
   "destructive_guard": "on",
   "rewrite_guard": "on",
   "commit_block": "off"

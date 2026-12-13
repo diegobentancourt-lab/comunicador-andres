@@ -224,6 +224,16 @@ A gaze-based communication tool. It was started for Andrés, who after several s
 - Any feature that would send data to an online service (for example sentence suggestions from a language model) needs an explicit decision from Diego first, recorded in the plan.
 - Only the MediaPipe library and face model are downloaded from the internet (first load).
 
+### Git workflow (Diego asked agents to manage git, 2026-12-13)
+
+This overrides the contract's "commit / push only when the user asks" for this repo. Config: `push_guard: off`; destructive and history-rewrite guards stay on.
+
+- Never work on `main`. One branch per change: `feat/…`, `fix/…`, `docs/…`, `chore/…`.
+- Small commits with a clear message in Spanish (`tipo: qué cambia`), after `npm test`, `npm run lint` and `npm run build` pass.
+- Push the branch and open a pull request into `main`; describe what changed and how it was tested. Diego merges ("Squash and merge"). Agents never merge.
+- Never rewrite pushed history (no force-push, amend or rebase of pushed commits); to undo, use `git revert`.
+- Tag versions that were checked on the old Mac (`v0.1.0`, …), so there is always a known-good point to go back to.
+
 ### Hardware
 
 - Keep personal or medical details about Andrés out of the repo (it is public). Describe needs, not his history.
