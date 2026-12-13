@@ -1,0 +1,220 @@
+// Navegación del tablero como máquina de estados pura: recibe lo que se eligió
+// y devuelve el estado nuevo y los efectos (decir, mostrar, redibujar, error),
+// que aplica main.ts. No toca el DOM ni la voz.
+
+import {
+  buscarOpcion, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, TEXTOS, URGENTE,
+  type Genero, type IdPantalla, type Opcion,
+} from './vocabulario';
+
+export type ModoConfirmacion = 'despues' | 'antes' | 'no';
+
+export type Vista =
+  | { tipo: 'tablero'; pantalla: IdPantalla }
+  | { tipo: 'confirmar'; opcionId: string; desde: IdPantalla; yaDicha: boolean; hasta: number }
+  | { tipo: 'descanso' };
+
+export interface EstadoNav {
+  vista: Vista;
+  refuerzo: { opcionId: string; hasta: number } | null;
+}
+
+export interface ContextoNav {
+  confirmacion: ModoConfirmacion;
+  reforzar: boolean;
+  genero: Genero;
+  ventanaReforzarMs: number;
+  plazoConfirmarMs: number;
+}
+
+export type Efecto =
+  | { tipo: 'decir'; texto: string; urgente: boolean }
+  | { tipo: 'mostrar' } // vista nueva: dibujar y exigir salida
+  | { tipo: 'redibujar' } // misma vista, cambió una etiqueta (ventana de refuerzo)
+  | { tipo: 'error' }; // "No, me equivoqué": deshacer lo aprendido de la selección anterior
+
+export interface ResultadoNav {
+  estado: EstadoNav;
+  efectos: Efecto[];
+}
+
+/** Lugar en la grilla de 3×3 (filas y columnas desde 0). */
+export interface Area {
+  fila: number;
+  columna: number;
+  filas: number;
+  columnas: number;
+}
+
+export type ClaseObjetivo = 'si' | 'no' | 'urgente' | 'frase' | 'categoria' | 'volver';
+
+export interface ObjetivoVista {
+  id: string;
+  etiqueta: string;
+  clase: ClaseObjetivo;
+  area: Area;
+  mirada: 'normal' | 'larga';
+}
+
+export interface VistaArmada {
+  titulo: string;
+  objetivos: ObjetivoVista[];
+  tono: 'normal' | 'descanso';
+  texto: { principal: string; ayuda?: string; area: Area } | null;
+}
+
+type VistaConfirmar = Extract<Vista, { tipo: 'confirmar' }>;
+
+/** Lo que hace una opción: los efectos y la vista nueva (null: se queda en la misma). */
+interface Accion {
+  efectos: Efecto[];
+  vista: Vista | null;
+}
+
+const MOSTRAR: Efecto = { tipo: 'mostrar' };
+const REDIBUJAR: Efecto = { tipo: 'redibujar' };
+const ERROR: Efecto = { tipo: 'error' };
+
+const tablero = (pantalla: IdPantalla): Vista => ({ tipo: 'tablero', pantalla });
+const areaEn = (fila: number, columna: number, filas = 1, columnas = 1): Area => ({ fila, columna, filas, columnas });
+const celda = (n: number): Area => areaEn(Math.floor(n / 3), n % 3);
+const decirTexto = (texto: string, urgente = false): Efecto => ({ tipo: 'decir', texto, urgente });
+const decirOpcion = (o: Opcion, g: Genero): Efecto => decirTexto(fraseDe(o, g), o.urgente === true);
+
+export function estadoInicial(): EstadoNav {
+  return { vista: tablero('inicio'), refuerzo: null };
+}
+
+export function elegir(e: EstadoNav, id: string, ahora: number, ctx: ContextoNav): ResultadoNav {
+  const ubicada = disposicion(e.vista).find((u) => u.opcion.id === id);
+  // Lo que no está en la vista actual no hace nada.
+  if (!ubicada) return { estado: e, efectos: [] };
+  const o = ubicada.opcion;
+  const v = e.vista;
+  if (v.tipo === 'tablero') return elegirEnTablero(e, v.pantalla, o, ahora, ctx);
+  if (v.tipo === 'confirmar') return aplicar(v, accionAlConfirmar(v, o, ahora, ctx));
+  // Descanso: Seguir vuelve a Inicio, Sí y No se dicen sin refuerzo, la enfermera pide confirmar.
+  return aplicar(v, accionDe(o, 'inicio', ahora, ctx));
+}
+
+/** Confirmación vencida → vuelve en silencio; refuerzo vencido → la etiqueta vuelve a la normal. */
+export function vencer(e: EstadoNav, ahora: number): ResultadoNav {
+  const v = e.vista;
+  if (v.tipo === 'confirmar' && ahora >= v.hasta) {
+    return { estado: { vista: tablero(v.desde), refuerzo: null }, efectos: [MOSTRAR] };
+  }
+  if (e.refuerzo !== null && ahora >= e.refuerzo.hasta) {
+    return { estado: { vista: v, refuerzo: null }, efectos: [REDIBUJAR] };
+  }
+  return { estado: e, efectos: [] };
+}
+
+export function armarVista(e: EstadoNav, ctx: ContextoNav): VistaArmada {
+  const v = e.vista;
+  const g = ctx.genero;
+  const mirada = v.tipo === 'descanso' ? 'larga' : 'normal';
+  const objetivos = disposicion(v).map(({ opcion, area }): ObjetivoVista => ({
+    id: opcion.id,
+    etiqueta: etiquetaVisible(opcion, e.refuerzo?.opcionId === opcion.id, g),
+    clase: opcion.estilo ?? opcion.tipo,
+    area,
+    mirada,
+  }));
+  if (v.tipo === 'tablero') return { titulo: PANTALLAS[v.pantalla].titulo, objetivos, tono: 'normal', texto: null };
+  if (v.tipo === 'descanso') return { titulo: TEXTOS.descanso, objetivos, tono: 'descanso', texto: null };
+  const confirmada = buscarOpcion(v.opcionId);
+  return {
+    titulo: v.yaDicha ? TEXTOS.confirmarDespues : TEXTOS.confirmarAntes,
+    objetivos,
+    tono: 'normal',
+    // La frase va en el centro, debajo de la enfermera, y no se elige.
+    texto: { principal: confirmada ? etiquetaDe(confirmada, g) : '', area: areaEn(1, 1, 2) },
+  };
+}
+
+/**
+ * Las opciones de una vista con su lugar en la grilla, en el orden de los objetivos.
+ * En el tablero, el índice es el número de celda.
+ */
+function disposicion(v: Vista): { opcion: Opcion; area: Area }[] {
+  if (v.tipo === 'tablero') return PANTALLAS[v.pantalla].celdas.map((opcion, n) => ({ opcion, area: celda(n) }));
+  if (v.tipo === 'confirmar') {
+    // Sí ocupa toda la columna izquierda y No la derecha; arriba al medio, la enfermera
+    // (o "¡Es urgente!" si lo que se confirma es la enfermera).
+    return [
+      { opcion: SI, area: areaEn(0, 0, 3) },
+      { opcion: v.opcionId === ENFERMERA.id ? URGENTE : ENFERMERA, area: celda(1) },
+      { opcion: NO, area: areaEn(0, 2, 3) },
+    ];
+  }
+  return [
+    { opcion: SI, area: celda(0) },
+    { opcion: ENFERMERA, area: celda(1) },
+    { opcion: NO, area: celda(2) },
+    { opcion: SEGUIR, area: celda(4) },
+  ];
+}
+
+function etiquetaVisible(o: Opcion, reforzada: boolean, g: Genero): string {
+  return reforzada && o.fuerte !== undefined ? conGenero(o.fuerte, g) : etiquetaDe(o, g);
+}
+
+function elegirEnTablero(e: EstadoNav, pantalla: IdPantalla, o: Opcion, ahora: number, ctx: ContextoNav): ResultadoNav {
+  const r = e.refuerzo;
+  if (o.fuerte !== undefined && r !== null && r.opcionId === o.id && ahora < r.hasta) {
+    // Mirar de nuevo dentro de la ventana dice la versión fuerte.
+    const fuerte = decirTexto(conGenero(o.fuerte, ctx.genero), o.urgente === true);
+    return { estado: { vista: e.vista, refuerzo: null }, efectos: [fuerte, REDIBUJAR] };
+  }
+  const accion = accionDe(o, pantalla, ahora, ctx);
+  // Cambiar de vista borra el refuerzo: `mostrar` ya dibuja todo de nuevo.
+  if (accion.vista !== null) return aplicar(e.vista, accion);
+  // Se queda en la pantalla: si tiene versión fuerte, se ofrece un rato en la misma celda.
+  const refuerzo = o.fuerte !== undefined && ctx.reforzar ? { opcionId: o.id, hasta: ahora + ctx.ventanaReforzarMs } : null;
+  const cambiaLoQueSeVe = refuerzo !== null || r !== null;
+  return { estado: { vista: e.vista, refuerzo }, efectos: cambiaLoQueSeVe ? [...accion.efectos, REDIBUJAR] : accion.efectos };
+}
+
+/** Lo que hace una opción elegida en el tablero, o la enfermera desde otra vista (`desde`: adónde se vuelve). */
+function accionDe(o: Opcion, desde: IdPantalla, ahora: number, ctx: ContextoNav): Accion {
+  if (o.tipo === 'categoria') return { efectos: [], vista: o.abre ? tablero(o.abre) : null };
+  if (o.tipo === 'volver') return { efectos: [], vista: tablero('inicio') };
+  const dicha = decirOpcion(o, ctx.genero);
+  if (o.descansar) return { efectos: [dicha], vista: { tipo: 'descanso' } };
+  if (o.confirmar && ctx.confirmacion !== 'no') {
+    // Lo urgente nunca espera: se dice ya aunque la confirmación sea "antes".
+    const yaDicha = ctx.confirmacion === 'despues' || o.urgente === true;
+    const vista: Vista = { tipo: 'confirmar', opcionId: o.id, desde, yaDicha, hasta: ahora + ctx.plazoConfirmarMs };
+    return { efectos: yaDicha ? [dicha] : [], vista };
+  }
+  if (o.abre) return { efectos: [dicha], vista: tablero(o.abre) };
+  return { efectos: [dicha], vista: null };
+}
+
+function accionAlConfirmar(v: VistaConfirmar, o: Opcion, ahora: number, ctx: ContextoNav): Accion {
+  const confirmada = buscarOpcion(v.opcionId);
+  if (o === SI) {
+    const dicho = v.yaDicha || !confirmada ? decirTexto(TEXTOS.dichoAlConfirmar) : decirOpcion(confirmada, ctx.genero);
+    return { efectos: [dicho], vista: confirmada ? destinoDe(confirmada, v.desde) : tablero(v.desde) };
+  }
+  if (o === NO) {
+    const dicho = v.yaDicha ? [decirTexto(TEXTOS.meEquivoque)] : [];
+    return { efectos: [...dicho, ERROR], vista: tablero(v.desde) };
+  }
+  if (o === URGENTE) return { efectos: [decirOpcion(URGENTE, ctx.genero)], vista: tablero('enfermera') };
+  // La enfermera, como si se eligiera en la pantalla de la que vino la confirmación.
+  return accionDe(o, v.desde, ahora, ctx);
+}
+
+/** Adónde lleva una opción después de confirmarla. */
+function destinoDe(o: Opcion, desde: IdPantalla): Vista {
+  if (o.abre) return tablero(o.abre);
+  if (o.descansar) return { tipo: 'descanso' };
+  return tablero(desde);
+}
+
+/** Aplica una acción: si cambia la vista, `mostrar`. El refuerzo no sobrevive. */
+function aplicar(vista: Vista, accion: Accion): ResultadoNav {
+  if (accion.vista === null) return { estado: { vista, refuerzo: null }, efectos: accion.efectos };
+  return { estado: { vista: accion.vista, refuerzo: null }, efectos: [...accion.efectos, MOSTRAR] };
+}

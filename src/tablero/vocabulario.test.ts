@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buscarOpcion, CELDA_VOLVER, conGenero, ENFERMERA, etiquetaDe, fraseDe, NO, PANTALLAS, SEGUIR, SI, URGENTE, VOLVER,
+  type Genero, type IdPantalla, type Opcion, type Pantalla,
+} from './vocabulario';
+
+const PANTALLAS_LISTA: Pantalla[] = Object.values(PANTALLAS);
+const SUBPANTALLAS = PANTALLAS_LISTA.filter((p) => p.id !== 'inicio');
+const GENEROS: Genero[] = ['masculino', 'femenino'];
+const FILA_FIJA = [0, 1, 2];
+
+/** Cada opción una sola vez, con su pantalla y su celda (más Seguir, que no está en ninguna). */
+function todasLasUbicaciones(): { pantalla: Pantalla; celda: number; opcion: Opcion }[] {
+  return PANTALLAS_LISTA.flatMap((pantalla) => pantalla.celdas.map((opcion, celda) => ({ pantalla, celda, opcion })));
+}
+function todasLasOpciones(): Opcion[] {
+  return [...new Set([...todasLasUbicaciones().map((u) => u.opcion), SEGUIR])];
+}
+/** Minúsculas, sin ¡!¿?.,… y con espacios simples. */
+function normalizar(texto: string): string {
+  return texto.toLowerCase().replace(/[¡!¿?.,…]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+describe('vocabulario: invariantes', () => {
+  it('I1: hay 8 pantallas, cada una con 9 celdas no nulas', () => {
+    expect(PANTALLAS_LISTA).toHaveLength(8);
+    for (const [id, p] of Object.entries(PANTALLAS)) {
+      expect(p.id).toBe(id);
+      expect(p.celdas).toHaveLength(9);
+      for (const o of p.celdas) expect(o).toBeTruthy();
+    }
+  });
+
+  it('I2: las celdas 0, 1 y 2 son Sí, la enfermera y No (en "enfermera", la 1 es "¡Es urgente!")', () => {
+    for (const p of PANTALLAS_LISTA) {
+      expect(p.celdas[0]).toBe(SI);
+      expect(p.celdas[1]).toBe(p.id === 'enfermera' ? URGENTE : ENFERMERA);
+      expect(p.celdas[2]).toBe(NO);
+    }
+  });
+
+  it('I3: Volver está en la celda 6 de todas las subpantallas y en ninguna otra; Seguir en ninguna', () => {
+    for (const { pantalla, celda, opcion } of todasLasUbicaciones()) {
+      if (opcion === VOLVER) {
+        expect(pantalla.id).not.toBe('inicio');
+        expect(celda).toBe(CELDA_VOLVER);
+      }
+      expect(opcion).not.toBe(SEGUIR);
+    }
+    for (const p of SUBPANTALLAS) expect(p.celdas[CELDA_VOLVER]).toBe(VOLVER);
+  });
+
+  it('I4: los ids son únicos y la fila fija comparte el mismo objeto', () => {
+    const porId = new Map<string, Opcion>();
+    for (const o of [...todasLasUbicaciones().map((u) => u.opcion), SEGUIR]) {
+      const previa = porId.get(o.id);
+      if (previa) expect(o).toBe(previa);
+      porId.set(o.id, o);
+    }
+    for (const p of PANTALLAS_LISTA) {
+      for (const celda of FILA_FIJA) {
+        if (p.id === 'enfermera' && celda === 1) continue;
+        expect(p.celdas[celda]).toBe(PANTALLAS.inicio.celdas[celda]);
+      }
+    }
+  });
+
+  it('I5: "abre" solo en Inicio y en la fila fija, hacia una subpantalla; un nivel de profundidad', () => {
+    for (const { pantalla, celda, opcion } of todasLasUbicaciones()) {
+      if (!opcion.abre) continue;
+      expect(pantalla.id === 'inicio' || FILA_FIJA.includes(celda)).toBe(true);
+      expect(opcion.abre).not.toBe('inicio');
+      expect(PANTALLAS[opcion.abre]).toBeDefined();
+    }
+    // Desde una subpantalla solo se llega a otra por la fila fija (la enfermera), nunca más abajo.
+    for (const p of SUBPANTALLAS) {
+      for (const o of p.celdas.slice(3)) expect(o.abre).toBeUndefined();
+    }
+  });
+
+  it('I6: toda frase que abre una pantalla tiene su versión fuerte en la misma celda de esa pantalla, y al revés', () => {
+    const conAbre = todasLasUbicaciones().filter((u) => u.opcion.tipo === 'frase' && u.opcion.abre);
+    expect(conAbre.length).toBeGreaterThan(0);
+    for (const { celda, opcion } of conAbre) {
+      const destino = PANTALLAS[opcion.abre as IdPantalla];
+      expect(destino.celdas[celda].refuerzaA).toBe(opcion.id);
+    }
+    const reforzadas = todasLasUbicaciones().filter((u) => u.opcion.refuerzaA);
+    expect(reforzadas.length).toBeGreaterThan(0);
+    for (const { pantalla, celda, opcion } of reforzadas) {
+      const original = buscarOpcion(opcion.refuerzaA as string);
+      expect(original?.tipo).toBe('frase');
+      expect(original?.abre).toBe(pantalla.id);
+      expect(PANTALLAS_LISTA.some((p) => p !== pantalla && p.celdas[celda] === original)).toBe(true);
+    }
+  });
+
+  it('I7: lo dicho contiene lo que se ve, en los dos géneros; categorías y Volver no tienen frase ni fuerte', () => {
+    for (const o of todasLasOpciones()) {
+      for (const g of GENEROS) expect(normalizar(fraseDe(o, g))).toContain(normalizar(etiquetaDe(o, g)));
+      if (o.tipo === 'categoria' || o.tipo === 'volver') {
+        expect(o.frase).toBeUndefined();
+        expect(o.fuerte).toBeUndefined();
+      }
+    }
+  });
+
+  it('I8: "confirmar" solo en Inicio y en la fila fija, y siempre con "abre"', () => {
+    const confirmadas = todasLasUbicaciones().filter((u) => u.opcion.confirmar);
+    expect(confirmadas.length).toBeGreaterThan(0);
+    for (const { pantalla, celda, opcion } of confirmadas) {
+      expect(pantalla.id === 'inicio' || FILA_FIJA.includes(celda)).toBe(true);
+      expect(opcion.abre).toBeDefined();
+    }
+  });
+
+  it('I9: lo urgente de las subpantallas está en la celda 7 u 8; la celda 4 nunca es urgente', () => {
+    for (const p of SUBPANTALLAS) {
+      p.celdas.forEach((o, celda) => {
+        if (o.urgente && !FILA_FIJA.includes(celda)) expect([7, 8]).toContain(celda);
+      });
+    }
+    for (const p of PANTALLAS_LISTA) expect(p.celdas[4].urgente).toBeFalsy();
+  });
+
+  it('I10: etiquetas y versiones fuertes resueltas de hasta 26 caracteres, sin llaves sueltas', () => {
+    for (const o of todasLasOpciones()) {
+      for (const texto of [o.etiqueta, o.frase, o.fuerte]) {
+        if (texto === undefined) continue;
+        expect(texto.replace(/\{[^{}|]*\|[^{}|]*\}/g, '')).not.toMatch(/[{}|]/);
+        for (const g of GENEROS) expect(conGenero(texto, g)).not.toMatch(/[{}|]/);
+      }
+      for (const texto of [o.etiqueta, o.fuerte]) {
+        if (texto === undefined) continue;
+        for (const g of GENEROS) expect(conGenero(texto, g).length).toBeLessThanOrEqual(26);
+      }
+    }
+  });
+
+  it('I11: las categorías terminan en "…" y las frases no', () => {
+    for (const o of todasLasOpciones()) {
+      if (o.tipo === 'categoria') expect(o.etiqueta.endsWith('…')).toBe(true);
+      if (o.tipo === 'frase') expect(o.etiqueta.endsWith('…')).toBe(false);
+    }
+  });
+});
+
+describe('vocabulario: funciones', () => {
+  it('conGenero resuelve las plantillas y deja igual el resto', () => {
+    expect(conGenero('Estoy cansad{o|a}', 'masculino')).toBe('Estoy cansado');
+    expect(conGenero('Estoy cansad{o|a}', 'femenino')).toBe('Estoy cansada');
+    expect(conGenero('Tengo sed', 'femenino')).toBe('Tengo sed');
+  });
+
+  it('etiquetaDe y fraseDe: la frase dicha, o la etiqueta si no hay frase', () => {
+    expect(etiquetaDe(ENFERMERA, 'masculino')).toBe('Llamen a la enfermera');
+    expect(fraseDe(ENFERMERA, 'masculino')).toBe('Llamen a la enfermera, por favor');
+    const cansado = buscarOpcion('cansado') as Opcion;
+    expect(etiquetaDe(cansado, 'femenino')).toBe('Estoy cansada');
+    expect(fraseDe(cansado, 'femenino')).toBe('Estoy cansada');
+  });
+
+  it('buscarOpcion encuentra cualquier opción, también Seguir', () => {
+    expect(buscarOpcion('si')).toBe(SI);
+    expect(buscarOpcion('volver')).toBe(VOLVER);
+    expect(buscarOpcion('seguir')).toBe(SEGUIR);
+    expect(buscarOpcion('gracias-muchas')?.etiqueta).toBe('Muchísimas gracias');
+    expect(buscarOpcion('no-existe')).toBeNull();
+  });
+});

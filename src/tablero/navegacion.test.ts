@@ -1,0 +1,380 @@
+import { describe, expect, it } from 'vitest';
+import {
+  armarVista, elegir, estadoInicial, vencer,
+  type Area, type ContextoNav, type Efecto, type EstadoNav,
+} from './navegacion';
+import { TEXTOS, type IdPantalla } from './vocabulario';
+
+const CTX: ContextoNav = {
+  confirmacion: 'despues', reforzar: true, genero: 'masculino', ventanaReforzarMs: 5000, plazoConfirmarMs: 15000,
+};
+const ANTES: ContextoNav = { ...CTX, confirmacion: 'antes' };
+const SIN_CONFIRMAR: ContextoNav = { ...CTX, confirmacion: 'no' };
+const FEMENINO: ContextoNav = { ...CTX, genero: 'femenino' };
+
+const enPantalla = (pantalla: IdPantalla, refuerzo: EstadoNav['refuerzo'] = null): EstadoNav => ({
+  vista: { tipo: 'tablero', pantalla },
+  refuerzo,
+});
+const confirmando = (opcionId: string, desde: IdPantalla, yaDicha = true, hasta = 15000): EstadoNav => ({
+  vista: { tipo: 'confirmar', opcionId, desde, yaDicha, hasta },
+  refuerzo: null,
+});
+const DESCANSO: EstadoNav = { vista: { tipo: 'descanso' }, refuerzo: null };
+
+const decir = (texto: string, urgente = false): Efecto => ({ tipo: 'decir', texto, urgente });
+const MOSTRAR: Efecto = { tipo: 'mostrar' };
+const REDIBUJAR: Efecto = { tipo: 'redibujar' };
+const ERROR: Efecto = { tipo: 'error' };
+const area = (fila: number, columna: number, filas = 1, columnas = 1): Area => ({ fila, columna, filas, columnas });
+
+/** Elige en orden, cada 2 s, y junta lo que se dijo. Falla si una opción no está en la vista. */
+function recorrer(ids: string[], ctx: ContextoNav = CTX, desde: EstadoNav = estadoInicial()) {
+  let estado = desde;
+  const dicho: string[] = [];
+  ids.forEach((id, i) => {
+    const r = elegir(estado, id, (i + 1) * 2000, ctx);
+    expect(r.efectos, `"${id}" no está en la vista`).not.toEqual([]);
+    estado = r.estado;
+    for (const ef of r.efectos) if (ef.tipo === 'decir') dicho.push(ef.texto);
+  });
+  return { estado, dicho };
+}
+
+describe('navegación: reglas', () => {
+  it('empieza en Inicio sin refuerzo', () => {
+    expect(estadoInicial()).toEqual({ vista: { tipo: 'tablero', pantalla: 'inicio' }, refuerzo: null });
+  });
+
+  it('N1: una frase sin "abre" se dice, ofrece su versión fuerte y no cambia de vista', () => {
+    const r = elegir(enPantalla('dolor'), 'dolor-cabeza', 1000, CTX);
+    expect(r.efectos).toEqual([decir('Me duele la cabeza'), REDIBUJAR]);
+    expect(r.estado).toEqual(enPantalla('dolor', { opcionId: 'dolor-cabeza', hasta: 6000 }));
+  });
+
+  it('N1: sin versión fuerte, o con reforzar apagado, solo se dice', () => {
+    expect(elegir(enPantalla('sed'), 'sed-agua', 1000, CTX)).toEqual({
+      estado: enPantalla('sed'),
+      efectos: [decir('Quiero agua')],
+    });
+    expect(elegir(enPantalla('dolor'), 'dolor-cabeza', 1000, { ...CTX, reforzar: false })).toEqual({
+      estado: enPantalla('dolor'),
+      efectos: [decir('Me duele la cabeza')],
+    });
+  });
+
+  it('N2: mirar de nuevo dentro de la ventana dice la versión fuerte, sin navegar', () => {
+    const e = elegir(enPantalla('dolor'), 'dolor-cabeza', 1000, CTX).estado;
+    const r = elegir(e, 'dolor-cabeza', 5999, CTX);
+    expect(r.efectos).toEqual([decir('Me duele mucho la cabeza'), REDIBUJAR]);
+    expect(r.estado).toEqual(enPantalla('dolor'));
+  });
+
+  it('N2: la versión fuerte lleva el "urgente" de la opción', () => {
+    const e = elegir(enPantalla('dolor'), 'dolor-pecho', 1000, CTX).estado;
+    expect(elegir(e, 'dolor-pecho', 2000, CTX).efectos).toEqual([decir('Me duele mucho el pecho', true), REDIBUJAR]);
+  });
+
+  it('N2: pasada la ventana vuelve a decir la frase normal', () => {
+    const e = elegir(enPantalla('dolor'), 'dolor-cabeza', 1000, CTX).estado;
+    const r = elegir(e, 'dolor-cabeza', 6000, CTX);
+    expect(r.efectos).toEqual([decir('Me duele la cabeza'), REDIBUJAR]);
+    expect(r.estado.refuerzo).toEqual({ opcionId: 'dolor-cabeza', hasta: 11000 });
+  });
+
+  it('N3: otra elección en la misma vista borra el refuerzo y redibuja', () => {
+    const conRefuerzo = enPantalla('sed', { opcionId: 'sed-boca', hasta: 6000 });
+    expect(elegir(conRefuerzo, 'sed-agua', 2000, CTX)).toEqual({
+      estado: enPantalla('sed'),
+      efectos: [decir('Quiero agua'), REDIBUJAR],
+    });
+    expect(elegir(conRefuerzo, 'si', 2000, CTX)).toEqual({
+      estado: enPantalla('sed', { opcionId: 'si', hasta: 7000 }),
+      efectos: [decir('Sí'), REDIBUJAR],
+    });
+  });
+
+  it('N3: al cambiar de vista el refuerzo se borra y alcanza con mostrar', () => {
+    const conRefuerzo = enPantalla('sed', { opcionId: 'sed-boca', hasta: 6000 });
+    expect(elegir(conRefuerzo, 'volver', 2000, CTX)).toEqual({ estado: enPantalla('inicio'), efectos: [MOSTRAR] });
+  });
+
+  it('N4: una categoría abre su pantalla sin decir nada', () => {
+    expect(elegir(estadoInicial(), 'necesito', 1000, CTX)).toEqual({ estado: enPantalla('necesito'), efectos: [MOSTRAR] });
+  });
+
+  it('N5: Volver vuelve a Inicio sin decir nada', () => {
+    expect(elegir(enPantalla('necesito'), 'volver', 1000, CTX)).toEqual({ estado: enPantalla('inicio'), efectos: [MOSTRAR] });
+  });
+
+  it('N6: una frase que abre una pantalla y no se confirma se dice y abre la pantalla', () => {
+    expect(elegir(estadoInicial(), 'gracias', 1000, CTX)).toEqual({
+      estado: enPantalla('gracias'),
+      efectos: [decir('Gracias'), MOSTRAR],
+    });
+    expect(elegir(estadoInicial(), 'dolor', 1000, SIN_CONFIRMAR)).toEqual({
+      estado: enPantalla('dolor'),
+      efectos: [decir('Tengo dolor'), MOSTRAR],
+    });
+    expect(elegir(estadoInicial(), 'enfermera', 1000, SIN_CONFIRMAR)).toEqual({
+      estado: enPantalla('enfermera'),
+      efectos: [decir('Llamen a la enfermera, por favor', true), MOSTRAR],
+    });
+  });
+
+  it('N7: con confirmación "después", se dice y se pregunta', () => {
+    expect(elegir(estadoInicial(), 'dolor', 1000, CTX)).toEqual({
+      estado: confirmando('dolor', 'inicio', true, 16000),
+      efectos: [decir('Tengo dolor'), MOSTRAR],
+    });
+  });
+
+  it('N7: lo urgente se dice ya aunque la confirmación sea "antes"', () => {
+    expect(elegir(enPantalla('sed'), 'enfermera', 1000, ANTES)).toEqual({
+      estado: confirmando('enfermera', 'sed', true, 16000),
+      efectos: [decir('Llamen a la enfermera, por favor', true), MOSTRAR],
+    });
+  });
+
+  it('N8: con confirmación "antes" y sin urgencia, no se dice nada todavía', () => {
+    expect(elegir(estadoInicial(), 'dolor', 1000, ANTES)).toEqual({
+      estado: confirmando('dolor', 'inicio', false, 16000),
+      efectos: [MOSTRAR],
+    });
+  });
+
+  it('N9: Sí en la confirmación dice "Sí" (o la frase, si no se había dicho) y va al destino', () => {
+    expect(elegir(confirmando('dolor', 'inicio', true), 'si', 2000, CTX)).toEqual({
+      estado: enPantalla('dolor'),
+      efectos: [decir('Sí'), MOSTRAR],
+    });
+    expect(elegir(confirmando('dolor', 'inicio', false), 'si', 2000, ANTES)).toEqual({
+      estado: enPantalla('dolor'),
+      efectos: [decir('Tengo dolor'), MOSTRAR],
+    });
+    expect(elegir(confirmando('enfermera', 'sed', true), 'si', 2000, CTX).estado).toEqual(enPantalla('enfermera'));
+  });
+
+  it('N10: No en la confirmación dice "No, me equivoqué" si ya se dijo, marca error y vuelve', () => {
+    expect(elegir(confirmando('dolor', 'inicio', true), 'no', 2000, CTX)).toEqual({
+      estado: enPantalla('inicio'),
+      efectos: [decir('No, me equivoqué'), ERROR, MOSTRAR],
+    });
+    expect(elegir(confirmando('dolor', 'inicio', false), 'no', 2000, ANTES)).toEqual({
+      estado: enPantalla('inicio'),
+      efectos: [ERROR, MOSTRAR],
+    });
+    expect(elegir(confirmando('enfermera', 'sed', true), 'no', 2000, CTX).estado).toEqual(enPantalla('sed'));
+  });
+
+  it('N11: al confirmar la enfermera, "¡Es urgente!" se dice ya y abre la pantalla de la enfermera', () => {
+    expect(elegir(confirmando('enfermera', 'sed'), 'urgente', 2000, CTX)).toEqual({
+      estado: enPantalla('enfermera'),
+      efectos: [decir('¡Es urgente! Vengan rápido, por favor', true), MOSTRAR],
+    });
+  });
+
+  it('N11: al confirmar otra cosa, la enfermera se dice ya y pide su propia confirmación', () => {
+    expect(elegir(confirmando('dolor', 'necesito'), 'enfermera', 2000, CTX)).toEqual({
+      estado: confirmando('enfermera', 'necesito', true, 17000),
+      efectos: [decir('Llamen a la enfermera, por favor', true), MOSTRAR],
+    });
+  });
+
+  it('N12: la confirmación vencida vuelve en silencio a la pantalla de origen', () => {
+    const e = confirmando('enfermera', 'sed', true, 16000);
+    expect(vencer(e, 15999)).toEqual({ estado: e, efectos: [] });
+    expect(vencer(e, 16000)).toEqual({ estado: enPantalla('sed'), efectos: [MOSTRAR] });
+  });
+
+  it('N13: el refuerzo vencido se borra y la etiqueta vuelve a la normal', () => {
+    const e = enPantalla('dolor', { opcionId: 'dolor-cabeza', hasta: 6000 });
+    expect(vencer(e, 5999)).toEqual({ estado: e, efectos: [] });
+    expect(vencer(e, 6000)).toEqual({ estado: enPantalla('dolor'), efectos: [REDIBUJAR] });
+    const quieto = estadoInicial();
+    expect(vencer(quieto, 99999).estado).toBe(quieto);
+  });
+
+  it('N14: "Quiero descansar" se dice y entra al descanso', () => {
+    expect(elegir(enPantalla('siento'), 'descansar', 1000, CTX)).toEqual({
+      estado: DESCANSO,
+      efectos: [decir('Quiero descansar'), MOSTRAR],
+    });
+  });
+
+  it('N14: en descanso, Seguir vuelve a Inicio y Sí o No se dicen sin refuerzo ni cambio de vista', () => {
+    expect(elegir(DESCANSO, 'seguir', 1000, CTX)).toEqual({ estado: enPantalla('inicio'), efectos: [MOSTRAR] });
+    expect(elegir(DESCANSO, 'si', 1000, CTX)).toEqual({ estado: DESCANSO, efectos: [decir('Sí')] });
+    expect(elegir(DESCANSO, 'no', 1000, CTX)).toEqual({ estado: DESCANSO, efectos: [decir('No')] });
+  });
+
+  it('N14: en descanso, la enfermera se dice y pide confirmación desde Inicio', () => {
+    expect(elegir(DESCANSO, 'enfermera', 1000, CTX)).toEqual({
+      estado: confirmando('enfermera', 'inicio', true, 16000),
+      efectos: [decir('Llamen a la enfermera, por favor', true), MOSTRAR],
+    });
+    // Sin confirmación, abre la pantalla de la enfermera como desde cualquier tablero.
+    expect(elegir(DESCANSO, 'enfermera', 1000, SIN_CONFIRMAR).estado).toEqual(enPantalla('enfermera'));
+  });
+
+  it('N15: un id que no está en la vista actual no cambia nada ni produce efectos', () => {
+    const conRefuerzo = enPantalla('dolor', { opcionId: 'dolor-cabeza', hasta: 6000 });
+    const casos: [EstadoNav, string][] = [
+      [estadoInicial(), 'dolor-cabeza'],
+      [estadoInicial(), 'no-existe'],
+      [estadoInicial(), 'seguir'],
+      [conRefuerzo, 'sed-agua'],
+      [confirmando('dolor', 'inicio'), 'volver'],
+      [confirmando('dolor', 'inicio'), 'urgente'],
+      [confirmando('enfermera', 'inicio'), 'enfermera'],
+      [DESCANSO, 'dolor'],
+      [DESCANSO, 'urgente'],
+    ];
+    for (const [e, id] of casos) {
+      const r = elegir(e, id, 2000, CTX);
+      expect(r.estado).toBe(e);
+      expect(r.efectos).toEqual([]);
+    }
+  });
+
+  it('N16: etiquetas y frases según el género', () => {
+    const e = elegir(enPantalla('siento'), 'cansado', 1000, FEMENINO);
+    expect(e.efectos).toEqual([decir('Estoy cansada'), REDIBUJAR]);
+    expect(armarVista(e.estado, FEMENINO).objetivos[4].etiqueta).toBe('Estoy muy cansada');
+    expect(elegir(e.estado, 'cansado', 2000, FEMENINO).efectos).toEqual([decir('Estoy muy cansada'), REDIBUJAR]);
+    expect(armarVista(enPantalla('siento'), FEMENINO).objetivos[4].etiqueta).toBe('Estoy cansada');
+    expect(armarVista(enPantalla('siento'), CTX).objetivos[4].etiqueta).toBe('Estoy cansado');
+  });
+
+  it('N16: "urgente" solo en lo urgente; "Sí" y "No, me equivoqué" nunca', () => {
+    const urgenciaDe = (r: { efectos: Efecto[] }) => r.efectos.flatMap((ef) => (ef.tipo === 'decir' ? [ef.urgente] : []));
+    expect(urgenciaDe(elegir(enPantalla('dolor'), 'dolor-pecho', 1000, CTX))).toEqual([true]);
+    expect(urgenciaDe(elegir(enPantalla('enfermera'), 'enf-aire', 1000, CTX))).toEqual([true]);
+    expect(urgenciaDe(elegir(enPantalla('enfermera'), 'urgente', 1000, CTX))).toEqual([true]);
+    expect(urgenciaDe(elegir(estadoInicial(), 'enfermera', 1000, CTX))).toEqual([true]);
+    expect(urgenciaDe(elegir(estadoInicial(), 'dolor', 1000, CTX))).toEqual([false]);
+    expect(urgenciaDe(elegir(estadoInicial(), 'si', 1000, CTX))).toEqual([false]);
+    expect(urgenciaDe(elegir(confirmando('enfermera', 'inicio'), 'si', 1000, CTX))).toEqual([false]);
+    expect(urgenciaDe(elegir(confirmando('enfermera', 'inicio'), 'no', 1000, CTX))).toEqual([false]);
+  });
+});
+
+describe('navegación: vistas armadas', () => {
+  it('V1: el tablero tiene 9 objetivos en el orden de las celdas, cada uno en su celda, con mirada normal', () => {
+    const v = armarVista(estadoInicial(), CTX);
+    expect(v.titulo).toBe('Inicio');
+    expect(v.tono).toBe('normal');
+    expect(v.texto).toBeNull();
+    expect(v.objetivos.map((o) => o.id)).toEqual(
+      ['si', 'enfermera', 'no', 'dolor', 'sed', 'necesito', 'siento', 'gracias', 'responder'],
+    );
+    expect(v.objetivos.map((o) => o.clase)).toEqual(
+      ['si', 'urgente', 'no', 'frase', 'frase', 'categoria', 'categoria', 'frase', 'categoria'],
+    );
+    v.objetivos.forEach((o, n) => {
+      expect(o.area).toEqual(area(Math.floor(n / 3), n % 3));
+      expect(o.mirada).toBe('normal');
+    });
+    expect(v.objetivos[1].etiqueta).toBe('Llamen a la enfermera');
+    expect(v.objetivos[5].etiqueta).toBe('Necesito…');
+  });
+
+  it('V1: en una subpantalla, Volver tiene su clase y lo urgente la suya', () => {
+    const v = armarVista(enPantalla('dolor'), CTX);
+    expect(v.titulo).toBe('¿Dónde te duele?');
+    expect(v.objetivos[6]).toMatchObject({ id: 'volver', etiqueta: 'Volver', clase: 'volver' });
+    expect(v.objetivos[8]).toMatchObject({ id: 'dolor-pecho', clase: 'urgente' });
+    expect(v.objetivos[3]).toMatchObject({ id: 'dolor-mucho', clase: 'frase' });
+  });
+
+  it('V1: la opción con refuerzo activo muestra su versión fuerte', () => {
+    const v = armarVista(enPantalla('dolor', { opcionId: 'dolor-cabeza', hasta: 6000 }), CTX);
+    expect(v.objetivos.map((o) => o.etiqueta)).toEqual([
+      'Sí', 'Llamen a la enfermera', 'No',
+      'Me duele mucho', 'Me duele mucho la cabeza', 'Me duele la espalda',
+      'Volver', 'Me duele la panza', 'Me duele el pecho',
+    ]);
+  });
+
+  it('V2: la confirmación pone Sí y No en columnas, la enfermera arriba al medio y la frase debajo', () => {
+    const v = armarVista(confirmando('dolor', 'inicio', true), CTX);
+    expect(v.titulo).toBe(TEXTOS.confirmarDespues);
+    expect(v.tono).toBe('normal');
+    expect(v.objetivos).toEqual([
+      { id: 'si', etiqueta: 'Sí', clase: 'si', area: area(0, 0, 3), mirada: 'normal' },
+      { id: 'enfermera', etiqueta: 'Llamen a la enfermera', clase: 'urgente', area: area(0, 1), mirada: 'normal' },
+      { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2, 3), mirada: 'normal' },
+    ]);
+    expect(v.texto).toEqual({ principal: 'Tengo dolor', area: area(1, 1, 2) });
+    expect(v.texto).not.toHaveProperty('ayuda');
+  });
+
+  it('V2: al confirmar la enfermera, arriba al medio va "¡Es urgente!"; "antes" pregunta "¿Lo digo?"', () => {
+    const v = armarVista(confirmando('enfermera', 'sed', true), CTX);
+    expect(v.objetivos[1]).toMatchObject({ id: 'urgente', etiqueta: '¡Es urgente!', clase: 'urgente', area: area(0, 1) });
+    expect(v.texto?.principal).toBe('Llamen a la enfermera');
+    expect(armarVista(confirmando('dolor', 'inicio', false), ANTES).titulo).toBe(TEXTOS.confirmarAntes);
+  });
+
+  it('V3: el descanso tiene la fila fija y Seguir en el centro, todos con mirada larga y tono apagado', () => {
+    const v = armarVista(DESCANSO, CTX);
+    expect(v.titulo).toBe(TEXTOS.descanso);
+    expect(v.tono).toBe('descanso');
+    expect(v.texto).toBeNull();
+    expect(v.objetivos).toEqual([
+      { id: 'si', etiqueta: 'Sí', clase: 'si', area: area(0, 0), mirada: 'larga' },
+      { id: 'enfermera', etiqueta: 'Llamen a la enfermera', clase: 'urgente', area: area(0, 1), mirada: 'larga' },
+      { id: 'no', etiqueta: 'No', clase: 'no', area: area(0, 2), mirada: 'larga' },
+      { id: 'seguir', etiqueta: 'Seguir', clase: 'volver', area: area(1, 1), mirada: 'larga' },
+    ]);
+  });
+});
+
+describe('navegación: recorridos', () => {
+  it('Inicio → Tengo dolor → Sí → dolor → Me duele mucho → otra vez → "Me duele muchísimo"', () => {
+    const { estado, dicho } = recorrer(['dolor', 'si', 'dolor-mucho', 'dolor-mucho']);
+    expect(dicho).toEqual(['Tengo dolor', 'Sí', 'Me duele mucho', 'Me duele muchísimo']);
+    expect(estado).toEqual(enPantalla('dolor'));
+  });
+
+  it('la enfermera desde una subpantalla: se dice ya y en la confirmación aparece "¡Es urgente!"', () => {
+    const { estado, dicho } = recorrer(['necesito', 'enfermera']);
+    expect(dicho).toEqual(['Llamen a la enfermera, por favor']);
+    expect(estado.vista).toMatchObject({ tipo: 'confirmar', opcionId: 'enfermera', desde: 'necesito' });
+    expect(armarVista(estado, CTX).objetivos.map((o) => o.id)).toEqual(['si', 'urgente', 'no']);
+    const urgente = recorrer(['urgente'], CTX, estado);
+    expect(urgente.dicho).toEqual(['¡Es urgente! Vengan rápido, por favor']);
+    expect(urgente.estado).toEqual(enPantalla('enfermera'));
+  });
+
+  it('Gracias → misma celda → "Muchísimas gracias"', () => {
+    const celdaGracias = armarVista(estadoInicial(), CTX).objetivos.findIndex((o) => o.id === 'gracias');
+    const { estado, dicho } = recorrer(['gracias']);
+    expect(armarVista(estado, CTX).objetivos[celdaGracias].id).toBe('gracias-muchas');
+    expect(recorrer(['gracias-muchas'], CTX, estado).dicho).toEqual(['Muchísimas gracias']);
+    expect(dicho).toEqual(['Gracias']);
+  });
+
+  it('los tres modos de confirmación', () => {
+    expect(recorrer(['dolor', 'si']).dicho).toEqual(['Tengo dolor', 'Sí']);
+    expect(recorrer(['dolor', 'no']).dicho).toEqual(['Tengo dolor', 'No, me equivoqué']);
+    expect(recorrer(['dolor', 'si'], ANTES).dicho).toEqual(['Tengo dolor']);
+    expect(recorrer(['dolor', 'no'], ANTES)).toEqual({ estado: enPantalla('inicio'), dicho: [] });
+    expect(recorrer(['dolor', 'dolor-cabeza'], SIN_CONFIRMAR).dicho).toEqual(['Tengo dolor', 'Me duele la cabeza']);
+  });
+
+  it('la confirmación sin respuesta vence a los 15 s y vuelve sin decir nada', () => {
+    const { estado } = recorrer(['necesito', 'enfermera']);
+    expect(vencer(estado, 4000 + 15000)).toEqual({ estado: enPantalla('necesito'), efectos: [MOSTRAR] });
+  });
+
+  it('género femenino: "Estoy cansada" y reforzado "Estoy muy cansada"', () => {
+    expect(recorrer(['siento', 'cansado', 'cansado'], FEMENINO).dicho).toEqual(['Estoy cansada', 'Estoy muy cansada']);
+  });
+
+  it('Me siento… → Quiero descansar → Seguir vuelve a Inicio', () => {
+    const { estado, dicho } = recorrer(['siento', 'descansar', 'seguir']);
+    expect(dicho).toEqual(['Quiero descansar']);
+    expect(estado).toEqual(enPantalla('inicio'));
+  });
+});
