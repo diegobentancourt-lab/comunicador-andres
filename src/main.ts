@@ -4,35 +4,16 @@
 
 import './estilos.css';
 import { TOLERANCIA_MS } from './ajustes';
-import {
-  ajustar, depurar, errorMedio, predecir,
-  PUNTOS_CALIBRACION,
-  type Modelo, type Muestra, type Punto,
-} from './mirada/calibracion';
-import { SelectorDwell } from './mirada/dwell';
 import { FiltroUnEuro } from './mirada/filtro';
-import { dentro, objetivoConHisteresis } from './mirada/objetivo';
-import { parpadeando, rasgosMirada, type PuntoCara } from './mirada/rasgos';
+import { predecir, PUNTOS_CALIBRACION, type Modelo, type Punto } from './mirada/calibracion';
+import { SelectorDwell } from './mirada/dwell';
+import { objetivoConHisteresis } from './mirada/objetivo';
+import { parpadeando, rasgosMirada } from './mirada/rasgos';
+import { crearCalibrador } from './ui/calibrar';
+import { iniciarCamara, type Camara } from './ui/camara';
+import { $, pantallaCompleta } from './ui/dom';
 import { decir, vocesEnEspanol } from './voz';
 
-// Versión 0.10.21: la última que trae la variante sin SIMD, necesaria en Safari 15.
-const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
-const MODELO_CARA =
-  'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
-
-// Tipos mínimos de lo que usamos de MediaPipe (se carga desde el CDN).
-interface FaceLandmarker {
-  detectForVideo(video: HTMLVideoElement, ms: number): { faceLandmarks?: PuntoCara[][] };
-}
-interface MediaPipeVision {
-  FilesetResolver: {
-    isSimdSupported(): Promise<boolean>;
-    forVisionTasks(base: string): Promise<unknown>;
-  };
-  FaceLandmarker: { createFromOptions(f: unknown, o: Record<string, unknown>): Promise<FaceLandmarker> };
-}
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const video = $<HTMLVideoElement>('video');
 const punto = $('punto');
 const aviso = $('aviso');
@@ -49,6 +30,7 @@ const selector = new SelectorDwell<HTMLElement>({
   toleranciaMs: TOLERANCIA_MS,
 });
 const filtro = new FiltroUnEuro();
+const calibrador = crearCalibrador({ capa: $('calib'), blanco: $('blanco'), texto: $('calibTexto') });
 
 // Margen (px) para no soltar el botón que se está mirando por temblor en el borde.
 const MARGEN_HISTERESIS = 40;
@@ -56,21 +38,17 @@ const MARGEN_HISTERESIS = 40;
 const BOTONES_VALIDACION = [0, 2, 4, 6, 8];
 
 const estado = {
-  landmarker: null as FaceLandmarker | null,
+  camara: null as Camara | null,
   camaraLista: false,
   pausado: false,
-  calibrando: false,
   modelo: null as Modelo | null,
   rasgos: null as number[] | null,
   suave: null as Punto | null,
   /** Índice del botón que se está mirando (para la histéresis). */
   objetivo: null as number | null,
   mouse: null as Punto | null,
-  ultimoTiempoVideo: -1,
-  muestras: null as number[][] | null,
-  fpsCuadros: 0,
-  fpsDesde: 0,
   msProm: 0,
+  fpsMostrado: null as number | null,
   seleccionados: 0,
 };
 
@@ -130,11 +108,6 @@ const hablar = (frase: string) => decir(frase, voces[Number(sVoz.value)]);
 $('bVoz').onclick = () => hablar('Hola. Esta es la voz que se va a usar.');
 
 // ---------- Controles ----------
-function pantallaCompleta(): void {
-  const d = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
-  if (d.requestFullscreen) d.requestFullscreen().catch(() => undefined);
-  else d.webkitRequestFullscreen?.();
-}
 function limpiarBotones(): void {
   for (const op of ops) {
     op.classList.remove('mirando');
@@ -166,7 +139,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     alternarPausa();
   }
-  if (e.code === 'Escape' && estado.calibrando) cancelarCalibracion();
+  if (e.code === 'Escape' && calibrador.activo) cancelarCalibracion();
   if (e.code === 'KeyH' && !e.metaKey && !e.ctrlKey && !e.altKey && (e.target as HTMLElement).tagName !== 'SELECT') {
     alternarControles();
   }
@@ -192,34 +165,18 @@ async function encenderCamara(): Promise<void> {
   const boton = $<HTMLButtonElement>('bCamara');
   boton.disabled = true;
   try {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('este navegador no da acceso a la cámara aquí (probá abrirla desde localhost)');
-    }
-    setDiag('dEstado', 'pidiendo permiso de cámara…');
-    video.srcObject = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-      audio: false,
+    const opciones = { resolucion: 640, procesador: 'CPU' } as const;
+    const camara = await iniciarCamara(video, $<HTMLCanvasElement>('lienzo'), opciones, (fase) => {
+      if (fase === 'pidiendo-permiso') {
+        setDiag('dEstado', 'pidiendo permiso de cámara…');
+        return;
+      }
+      estado.camaraLista = true;
+      if (cVideo.checked) video.style.display = 'block';
+      setDiag('dEstado', 'cargando MediaPipe (la primera vez tarda)…');
     });
-    await video.play();
-    estado.camaraLista = true;
-    if (cVideo.checked) video.style.display = 'block';
-
-    setDiag('dEstado', 'cargando MediaPipe (la primera vez tarda)…');
-    const mp = (await import(/* @vite-ignore */ `${MP_BASE}/vision_bundle.mjs`)) as MediaPipeVision;
-    const simd = await mp.FilesetResolver.isSimdSupported();
-    setDiag('dSimd', simd ? 'sí' : 'no (usa la versión lenta)', !simd);
-    const archivos = await mp.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
-    const opciones: Record<string, unknown> = {
-      baseOptions: { modelAssetPath: MODELO_CARA, delegate: 'CPU' },
-      runningMode: 'VIDEO',
-      numFaces: 1,
-      outputFaceBlendshapes: false,
-      outputFacialTransformationMatrixes: false,
-    };
-    // Safari 15 no tiene OffscreenCanvas: MediaPipe necesita un canvas común.
-    if (typeof OffscreenCanvas === 'undefined') opciones.canvas = $('lienzo');
-    estado.landmarker = await mp.FaceLandmarker.createFromOptions(archivos, opciones);
-    estado.fpsDesde = performance.now();
+    estado.camara = camara;
+    setDiag('dSimd', camara.simd ? 'sí' : 'no (usa la versión lenta)', !camara.simd);
     setDiag('dEstado', 'listo: mirá a la cámara y calibrá');
     $<HTMLButtonElement>('bCalibrar').disabled = false;
   } catch (e) {
@@ -230,130 +187,56 @@ async function encenderCamara(): Promise<void> {
 $('bCamara').onclick = () => void encenderCamara();
 
 function procesarCuadro(ahora: number): void {
-  const lm = estado.landmarker;
-  if (!lm || video.readyState < 2 || video.currentTime === estado.ultimoTiempoVideo) return;
-  estado.ultimoTiempoVideo = video.currentTime;
-  const t0 = performance.now();
-  const res = lm.detectForVideo(video, t0);
-  const ms = performance.now() - t0;
-  estado.msProm = estado.msProm ? estado.msProm * 0.9 + ms * 0.1 : ms;
-  estado.fpsCuadros++;
-  if (ahora - estado.fpsDesde >= 1000) {
-    const fps = (estado.fpsCuadros * 1000) / (ahora - estado.fpsDesde);
-    setDiag('dFps', fps.toFixed(1), fps < 15);
+  const camara = estado.camara;
+  const cuadro = camara?.procesar(ahora);
+  if (!camara || !cuadro) return;
+  estado.msProm = estado.msProm ? estado.msProm * 0.9 + cuadro.ms * 0.1 : cuadro.ms;
+  if (camara.fps !== null && camara.fps !== estado.fpsMostrado) {
+    estado.fpsMostrado = camara.fps;
+    setDiag('dFps', camara.fps.toFixed(1), camara.fps < 15);
     setDiag('dMs', estado.msProm.toFixed(0));
-    estado.fpsCuadros = 0;
-    estado.fpsDesde = ahora;
   }
-  const cara = res.faceLandmarks?.[0];
+  const cara = cuadro.cara;
   // En un parpadeo el iris no se ve bien: se saltea el cuadro sin tocar la
   // mirada ni las muestras (no cuenta como cara perdida).
   if (cara && parpadeando(cara)) return;
   estado.rasgos = cara ? rasgosMirada(cara) : null;
   if (!estado.rasgos) return;
-  if (estado.calibrando && estado.muestras) estado.muestras.push(estado.rasgos);
-  if (estado.modelo) estado.suave = filtro.filtrar(predecir(estado.modelo, estado.rasgos), t0);
+  calibrador.recibir(estado.rasgos);
+  if (estado.modelo) estado.suave = filtro.filtrar(predecir(estado.modelo, estado.rasgos), ahora);
 }
 
 // ---------- Calibración ----------
-let temporizador: number | undefined;
-const esperar = (ms: number) =>
-  new Promise<void>((ok) => {
-    temporizador = window.setTimeout(ok, ms);
-  });
-
-class Cancelado extends Error {}
-
-/** Muestra el punto azul en cada posición (px) y junta los rasgos mientras se lo mira. */
-async function recorrer(lista: Punto[], texto: string): Promise<Muestra[][]> {
-  const blanco = $('blanco');
-  $('calib').style.display = 'block';
-  $('calibTexto').textContent = texto;
-  const resultados: Muestra[][] = [];
-  for (const { x, y } of lista) {
-    blanco.style.left = x + 'px';
-    blanco.style.top = y + 'px';
-    estado.muestras = null;
-    await esperar(800); // tiempo para que los ojos lleguen al punto
-    if (!estado.calibrando) throw new Cancelado();
-    estado.muestras = [];
-    await esperar(1500);
-    if (!estado.calibrando) throw new Cancelado();
-    resultados.push(estado.muestras.map((rasgos) => ({ rasgos, x, y })));
-    estado.muestras = null;
-  }
-  return resultados;
-}
 function cancelarCalibracion(): void {
-  window.clearTimeout(temporizador);
-  estado.calibrando = false;
-  estado.muestras = null;
-  $('calib').style.display = 'none';
-  $('calib').classList.remove('transparente');
+  calibrador.cancelar();
   setDiag('dEstado', 'calibración cancelada');
 }
 async function calibrar(): Promise<void> {
-  estado.calibrando = true;
+  if (calibrador.activo) return;
   reiniciarObjetivo();
   pantallaCompleta();
-  await esperar(400);
-  try {
-    const enPantalla = PUNTOS_CALIBRACION.map(([fx, fy]) => ({ x: fx * window.innerWidth, y: fy * window.innerHeight }));
-    const puntos = (await recorrer(enPantalla, 'Mirá el punto azul sin mover la cabeza (Esc para cancelar)')).map((p) =>
-      depurar(p),
-    );
-    const conDatos = puntos.filter((p) => p.length > 3).length;
-    if (conDatos < 7) {
-      setDiag('dEstado', `no se vio bien la cara en ${9 - conDatos} puntos: repetí con más luz de frente`, true);
-      return;
-    }
-    estado.modelo = ajustar(puntos.flat(), { cuadratico: true });
-    estado.suave = null;
-    filtro.reiniciar();
-    validarEnBotones(estado.modelo, await recorrerBotones());
-    setDiag('dEstado', 'calibrado: mirá un botón y sostené la mirada');
-    log('Calibrado ' + new Date().toLocaleTimeString('es-UY'));
-  } catch (e) {
-    if (!(e instanceof Cancelado)) throw e;
-  } finally {
-    estado.calibrando = false;
-    $('calib').style.display = 'none';
-    $('calib').classList.remove('transparente');
+  const r = await calibrador.calibrar(
+    () => PUNTOS_CALIBRACION.map(([fx, fy]) => ({ x: fx * window.innerWidth, y: fy * window.innerHeight })),
+    () => BOTONES_VALIDACION.map((i) => ops[i].getBoundingClientRect()),
+  );
+  if (r.tipo === 'pocos-datos') {
+    setDiag('dEstado', `no se vio bien la cara en ${r.puntosSinCara} puntos: repetí con más luz de frente`, true);
+    return;
   }
-}
-
-/** Validación sobre el tablero real: el punto azul aparece en el centro de 5 botones. */
-async function recorrerBotones(): Promise<Muestra[][]> {
-  $('calib').classList.add('transparente');
-  const centros = BOTONES_VALIDACION.map((i) => {
-    const r = ops[i].getBoundingClientRect();
-    return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
-  });
-  return recorrer(centros, 'Ahora mirá el punto sobre cada botón para medir la precisión');
-}
-
-/** Cuenta en cuántos botones cae el promedio de lo predicho, y el error medio en px. */
-function validarEnBotones(modelo: Modelo, validacion: Muestra[][]): void {
-  let aciertos = 0;
-  validacion.forEach((muestras, k) => {
-    if (!muestras.length) return;
-    let x = 0;
-    let y = 0;
-    for (const m of muestras) {
-      const p = predecir(modelo, m.rasgos);
-      x += p.x;
-      y += p.y;
-    }
-    const promedio = { x: x / muestras.length, y: y / muestras.length };
-    if (dentro(promedio, ops[BOTONES_VALIDACION[k]].getBoundingClientRect())) aciertos++;
-  });
-  const total = BOTONES_VALIDACION.length;
-  const error = errorMedio(modelo, validacion.flat());
-  if (Number.isNaN(error)) {
+  if (r.tipo !== 'lista') return;
+  estado.modelo = r.modelo;
+  estado.suave = null;
+  filtro.reiniciar();
+  const v = r.validacion;
+  // Cancelada durante la medición: el modelo nuevo queda, sin medir.
+  if (!v) return;
+  if (Number.isNaN(v.errorPx)) {
     setDiag('dPrec', 'no se pudo medir', true);
   } else {
-    setDiag('dPrec', `aciertos ${aciertos}/${total} · error medio ${Math.round(error)} px`, aciertos < total - 1);
+    setDiag('dPrec', `aciertos ${v.aciertos}/${v.total} · error medio ${Math.round(v.errorPx)} px`, v.aciertos < v.total - 1);
   }
+  setDiag('dEstado', 'calibrado: mirá un botón y sostené la mirada');
+  log('Calibrado ' + new Date().toLocaleTimeString('es-UY'));
 }
 $('bCalibrar').onclick = () => void calibrar();
 
@@ -384,7 +267,7 @@ function ciclo(ahora: number): void {
   if (cMouse.checked) mirada = estado.mouse;
   else if (estado.modelo && caraVisible) mirada = estado.suave;
 
-  if (cPunto.checked && mirada && !estado.calibrando) {
+  if (cPunto.checked && mirada && !calibrador.activo) {
     punto.style.display = 'block';
     punto.style.left = mirada.x + 'px';
     punto.style.top = mirada.y + 'px';
@@ -392,11 +275,11 @@ function ciclo(ahora: number): void {
     punto.style.display = 'none';
   }
 
-  if (!estado.calibrando && !estado.pausado) {
+  if (!calibrador.activo && !estado.pausado) {
     mostrarAviso(!cMouse.checked && estado.modelo && !caraVisible ? 'No veo la cara' : '');
   }
 
-  if (!estado.pausado && !estado.calibrando) {
+  if (!estado.pausado && !calibrador.activo) {
     const r = selector.actualizar(botonEn(mirada), ahora);
     limpiarBotones();
     if (r.objetivo && !r.elegido) {
