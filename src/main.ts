@@ -1,10 +1,13 @@
 // Comunicador por mirada: cámara, mirada, tablero por pantallas y voz.
 // main.ts solo conecta los módulos: la lógica está en módulos puros con pruebas.
+// Dos modos: Preparación (para el cuidador) y uso (pantalla completa, solo el
+// tablero y un encabezado fino). Los ajustes se guardan en esta computadora.
 // Todo corre en esta computadora: la imagen de la cámara no se envía a ningún lado.
 // Solo se descargan de internet la librería MediaPipe y el modelo de la cara.
 
 import './estilos.css';
-import { AJUSTES_INICIALES, contextoNav, tiemposDerivados, TOLERANCIA_MS, type Ajustes } from './ajustes';
+import { cargarAjustes, contextoNav, tiemposDerivados, TOLERANCIA_MS, type Ajustes } from './ajustes';
+import { crearAlmacen } from './almacen';
 import { Demora } from './demora';
 import { predecir, PUNTOS_CALIBRACION, type Modelo, type Punto } from './mirada/calibracion';
 import { SelectorDwell } from './mirada/dwell';
@@ -16,9 +19,12 @@ import {
   type EstadoNav, type ResultadoNav, type VistaArmada,
 } from './tablero/navegacion';
 import { SEGUIR, TEXTOS } from './tablero/vocabulario';
-import { crearCalibrador } from './ui/calibrar';
+import { crearCalibrador, type ResultadoCalibracion } from './ui/calibrar';
 import { iniciarCamara, type Camara } from './ui/camara';
-import { $, alCambiarPantallaCompleta, pantallaCompleta } from './ui/dom';
+import {
+  $, alCambiarPantallaCompleta, almacenamientoLocal, enPantallaCompleta, esControl, pantallaCompleta,
+} from './ui/dom';
+import { crearPreparacion } from './ui/preparacion';
 import { crearTablero } from './ui/tablero';
 import {
   ColaVoz, desbloquearVoz, elegirVoz, ordenarVoces, sintetizadorDelNavegador, vocesDelNavegador,
@@ -27,11 +33,6 @@ import {
 const video = $<HTMLVideoElement>('video');
 const punto = $('punto');
 const aviso = $('aviso');
-const rDwell = $<HTMLInputElement>('rDwell');
-const sVoz = $<HTMLSelectElement>('sVoz');
-const cPunto = $<HTMLInputElement>('cPunto');
-const cVideo = $<HTMLInputElement>('cVideo');
-const cMouse = $<HTMLInputElement>('cMouse');
 
 // Margen (px) para no soltar la celda que se está mirando por temblor en el borde.
 const MARGEN_HISTERESIS = 40;
@@ -40,8 +41,13 @@ const CELDAS_VALIDACION = [0, 2, 4, 6, 8];
 // Sin cara (o sin cuadros nuevos de la cámara) por más de esto: se reinicia el filtro.
 const REINICIO_FILTRO_MS = 500;
 
-// Ajustes en memoria (se guardan desde la Fase 3); el tiempo de mirada sale del control.
-const ajustes: Ajustes = { ...AJUSTES_INICIALES, tiempoMiradaMs: Math.round(Number(rDwell.value) * 1000) };
+/** Preparación (cuidador), uso (tablero) o calibración. Se elige solo en uso. */
+type Modo = 'preparando' | 'usando' | 'calibrando';
+let modo: Modo = 'preparando';
+
+// Ajustes guardados en esta computadora (en memoria si el navegador no deja guardar).
+const almacen = crearAlmacen(almacenamientoLocal());
+let ajustes: Ajustes = cargarAjustes(almacen);
 
 let nav: EstadoNav = estadoInicial();
 let vista: VistaArmada = armarVista(nav, contextoNav(ajustes));
@@ -123,6 +129,27 @@ const voz = new ColaVoz(
   sintetizadorDelNavegador(() => ({ voz: elegirVoz(vocesLocales, ajustes.vozUri), velocidad: ajustes.velocidadVoz })),
   () => performance.now(),
 );
+
+// ---------- Preparación ----------
+const preparacion = crearPreparacion(almacen, ajustes, {
+  alCambiarAjustes(nuevos) {
+    ajustes = nuevos;
+    selector.configurar({ tiempoMs: ajustes.tiempoMiradaMs, esperaMs: ajustes.esperaMs });
+    // El género cambia las etiquetas; el tablero está armado debajo de Preparación.
+    dibujar();
+    mostrarVideo();
+  },
+  alEncenderCamara: () => void encenderCamara(),
+  alCalibrar: () => void calibrar(),
+  alCambiarMouse(conMouse) {
+    soltarSeleccion();
+    document.body.classList.toggle('con-mouse', conMouse);
+    if (conMouse) preparacion.avisarQueFalta(false);
+  },
+  alProbarVoz: () => voz.decir('Hola. Esta es la voz que se va a usar.', false),
+  alEmpezar: empezar,
+});
+
 /** Solo voces locales en español: una voz en línea mandaría lo que se dice afuera de la Mac. */
 function cargarVoces(): void {
   if (!('speechSynthesis' in window)) {
@@ -131,15 +158,7 @@ function cargarVoces(): void {
   }
   const { locales, enLineaOcultas } = ordenarVoces(vocesDelNavegador());
   vocesLocales = locales;
-  sVoz.textContent = '';
-  for (const v of locales) {
-    const o = document.createElement('option');
-    o.value = v.voiceURI;
-    o.textContent = `${v.name} (${v.lang})`;
-    sVoz.appendChild(o);
-  }
-  const elegida = elegirVoz(locales, ajustes.vozUri);
-  if (elegida) sVoz.value = elegida.voiceURI;
+  preparacion.mostrarVoces(locales);
   const ocultas = enLineaOcultas ? ` · ${enLineaOcultas} en línea, ocultas` : '';
   setDiag('dVoces', (locales.length ? `${locales.length} locales` : 'ninguna local') + ocultas, !locales.length);
 }
@@ -151,10 +170,6 @@ for (const ms of [250, 1000, 3000]) {
     if (!vocesLocales.length) cargarVoces();
   }, ms);
 }
-sVoz.onchange = () => {
-  ajustes.vozUri = sVoz.value;
-};
-$('bVoz').onclick = () => voz.decir('Hola. Esta es la voz que se va a usar.', false);
 document.addEventListener('click', desbloquearVoz, { once: true });
 
 // ---------- Tablero y navegación ----------
@@ -200,60 +215,90 @@ function soltarSeleccion(): void {
   tablero.pintar(null, 0);
 }
 
-// ---------- Controles ----------
-rDwell.oninput = () => {
-  $('tDwell').textContent = rDwell.value.replace('.', ',') + ' s';
-  ajustes.tiempoMiradaMs = Math.round(Number(rDwell.value) * 1000);
-  selector.configurar({ tiempoMs: ajustes.tiempoMiradaMs });
-};
-cMouse.onchange = soltarSeleccion;
-const mostrarVideo = () => video.classList.toggle('visible', cVideo.checked && estado.camaraLista);
-cVideo.onchange = mostrarVideo;
+// ---------- Modos ----------
+const mostrarVideo = () =>
+  video.classList.toggle('visible', modo === 'usando' && ajustes.mostrarCamara && estado.camaraLista);
+
+function ponerModo(m: Modo): void {
+  modo = m;
+  for (const c of ['preparando', 'usando', 'calibrando'] as const) document.body.classList.toggle(c, c === m);
+  // Fuera de Preparación nada queda con el foco: las teclas son para el tablero.
+  if (m !== 'preparando' && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  preparacion.ubicarVideo(m === 'preparando');
+  mostrarVideo();
+}
+
+/** Empezar: hace falta la cámara calibrada en esta sesión, o probar con el mouse. */
+function empezar(): void {
+  if (!preparacion.conMouse && estado.modelo === null) {
+    preparacion.avisarQueFalta(true);
+    return;
+  }
+  preparacion.avisarQueFalta(false);
+  pantallaCompleta();
+  desbloquearVoz();
+  estado.pausado = false;
+  ponerModo('usando');
+  selector.exigirSalida(performance.now());
+  estado.objetivo = null;
+}
+
+function volverAPreparacion(): void {
+  soltarSeleccion();
+  ponerModo('preparando');
+}
+
 function alternarPausa(): void {
   estado.pausado = !estado.pausado;
-  $('bPausa').textContent = estado.pausado ? 'Reanudar (barra espaciadora)' : 'Pausa (barra espaciadora)';
   if (estado.pausado) soltarSeleccion();
   else selector.exigirSalida(performance.now());
 }
-$('bPausa').onclick = alternarPausa;
+
+// Teclas, solo en uso y nunca con el foco en un control: Espacio pausa (en el descanso es
+// "Seguir") y P vuelve a Preparación. Esc cancela la calibración.
 document.addEventListener('keydown', (e) => {
-  const enLista = (e.target as HTMLElement).tagName === 'SELECT';
-  if (e.code === 'Space' && !enLista) {
+  if (e.code === 'Escape' && calibrador.activo) {
+    cancelarCalibracion();
+    return;
+  }
+  if (modo !== 'usando' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || esControl(e.target)) return;
+  if (e.code === 'Space') {
     e.preventDefault();
-    // En el descanso, Espacio es "Seguir".
-    if (nav.vista.tipo === 'descanso' && !estado.pausado && !calibrador.activo) {
+    if (nav.vista.tipo === 'descanso' && !estado.pausado) {
       const ahora = performance.now();
       aplicar(elegir(nav, SEGUIR.id, ahora, contextoNav(ajustes)), ahora);
     } else {
       alternarPausa();
     }
+  } else if (e.code === 'KeyP') {
+    e.preventDefault();
+    volverAPreparacion();
   }
-  if (e.code === 'Escape' && calibrador.activo) cancelarCalibracion();
-  if (e.code === 'KeyH' && !e.metaKey && !e.ctrlKey && !e.altKey && !enLista) alternarControles();
 });
 document.addEventListener('mousemove', (e) => {
   estado.mouse = { x: e.clientX, y: e.clientY };
 });
-$('bPantalla').onclick = pantallaCompleta;
-/** El tablero va debajo del panel y del diagnóstico (hasta la Fase 3). */
-function ajustarTablero(): void {
-  $('uso').style.top = $('panel').offsetHeight + $('diag').offsetHeight + 'px';
+
+// Sin pantalla completa la mirada puede fallar: en uso, el encabezado lo avisa con un
+// botón para el cuidador (con el mouse; no es objetivo de mirada). La selección sigue.
+$('hPantallaTexto').textContent = TEXTOS.sinPantallaCompleta;
+const bPantalla = $<HTMLButtonElement>('bPantalla');
+bPantalla.onclick = () => {
+  pantallaCompleta();
+  bPantalla.blur();
+};
+function alCambiarPantalla(): void {
+  const completa = enPantallaCompleta();
+  document.body.classList.toggle('sin-pantalla-completa', !completa);
+  // Al salir de pantalla completa los puntos ya no están donde se miraba: se cancela.
+  if (!completa && calibrador.activo) cancelarCalibracion();
 }
-window.addEventListener('resize', ajustarTablero);
-alCambiarPantallaCompleta(ajustarTablero);
-function alternarControles(): void {
-  document.body.classList.toggle('sin-controles');
-  ajustarTablero();
-  soltarSeleccion();
-}
-$('bOcultar').onclick = alternarControles;
-ajustarTablero();
-dibujar();
+alCambiarPantallaCompleta(alCambiarPantalla);
+alCambiarPantalla();
 
 // ---------- Cámara + MediaPipe ----------
 async function encenderCamara(): Promise<void> {
-  const boton = $<HTMLButtonElement>('bCamara');
-  boton.disabled = true;
+  preparacion.habilitarCamara(false);
   try {
     const opciones = { resolucion: 640, procesador: 'CPU' } as const;
     const camara = await iniciarCamara(video, $<HTMLCanvasElement>('lienzo'), opciones, (fase) => {
@@ -268,13 +313,12 @@ async function encenderCamara(): Promise<void> {
     estado.camara = camara;
     setDiag('dSimd', camara.simd ? 'sí' : 'no (usa la versión lenta)', !camara.simd);
     setDiag('dEstado', 'listo: mirá a la cámara y calibrá');
-    $<HTMLButtonElement>('bCalibrar').disabled = false;
+    preparacion.habilitarCalibrar(true);
   } catch (e) {
     setDiag('dEstado', 'error: ' + mensajeError(e), true);
-    boton.disabled = false;
+    preparacion.habilitarCamara(true);
   }
 }
-$('bCamara').onclick = () => void encenderCamara();
 
 function procesarCuadro(ahora: number): void {
   const camara = estado.camara;
@@ -318,36 +362,52 @@ async function calibrar(): Promise<void> {
   // La precisión se mide sobre celdas de Inicio.
   aplicar({ estado: estadoInicial(), efectos: [{ tipo: 'mostrar' }] }, performance.now());
   soltarSeleccion();
+  ponerModo('calibrando');
   pantallaCompleta();
-  const r = await calibrador.calibrar(
-    () => PUNTOS_CALIBRACION.map(([fx, fy]) => ({ x: fx * window.innerWidth, y: fy * window.innerHeight })),
-    () => CELDAS_VALIDACION.map((i) => tablero.rects()[i]),
-  );
+  let r: ResultadoCalibracion;
+  try {
+    r = await calibrador.calibrar(
+      () => PUNTOS_CALIBRACION.map(([fx, fy]) => ({ x: fx * window.innerWidth, y: fy * window.innerHeight })),
+      () => CELDAS_VALIDACION.map((i) => tablero.rects()[i]),
+    );
+  } finally {
+    ponerModo('preparando');
+  }
   selector.exigirSalida(performance.now());
   if (r.tipo === 'pocos-datos') {
-    setDiag('dEstado', `no se vio bien la cara en ${r.puntosSinCara} puntos: repetí con más luz de frente`, true);
+    const texto = `no se vio bien la cara en ${r.puntosSinCara} puntos: repetí con más luz de frente`;
+    setDiag('dEstado', texto, true);
+    preparacion.estadoCalibracion(texto.charAt(0).toUpperCase() + texto.slice(1), true);
     return;
   }
   if (r.tipo !== 'lista') return;
   estado.modelo = r.modelo;
   estado.suave = null;
   filtro.reiniciar();
+  preparacion.avisarQueFalta(false);
+  const calibrado = 'Calibrado ' + new Date().toLocaleTimeString('es-UY', { hour: '2-digit', minute: '2-digit' });
   const v = r.validacion;
   // Cancelada durante la medición: el modelo nuevo queda, sin medir.
-  if (!v) return;
+  if (!v) {
+    preparacion.estadoCalibracion(calibrado);
+    return;
+  }
   if (Number.isNaN(v.errorPx)) {
     setDiag('dPrec', 'no se pudo medir', true);
+    preparacion.estadoCalibracion(`${calibrado} · no se pudo medir`, true);
   } else {
-    setDiag('dPrec', `aciertos ${v.aciertos}/${v.total} · error medio ${Math.round(v.errorPx)} px`, v.aciertos < v.total - 1);
+    const precision = `aciertos ${v.aciertos}/${v.total} · error medio ${Math.round(v.errorPx)} px`;
+    const malo = v.aciertos < v.total - 1;
+    setDiag('dPrec', precision, malo);
+    preparacion.estadoCalibracion(`${calibrado} · ${precision}`, malo);
   }
-  setDiag('dEstado', 'calibrado: mirá una celda y sostené la mirada');
-  log('Calibrado ' + new Date().toLocaleTimeString('es-UY'));
+  setDiag('dEstado', 'calibrado');
+  log(calibrado);
 }
-$('bCalibrar').onclick = () => void calibrar();
 
 // ---------- Cada cuadro ----------
 function dibujarPunto(mirada: Punto | null): void {
-  if (cPunto.checked && mirada && !calibrador.activo) {
+  if (ajustes.mostrarPunto && mirada) {
     punto.style.display = 'block';
     punto.style.left = mirada.x + 'px';
     punto.style.top = mirada.y + 'px';
@@ -367,23 +427,25 @@ function ciclo(ahora: number): void {
     estado.filtroReiniciado = true;
   }
 
-  const conMouse = cMouse.checked;
+  const conMouse = preparacion.conMouse;
   const cara = hayCara(ahora);
   let mirada: Punto | null = null;
   if (conMouse) mirada = estado.mouse;
   else if (estado.modelo && cara) mirada = estado.suave;
-  dibujarPunto(mirada);
+  // Solo se elige en uso: en Preparación y al calibrar, nada.
+  const enUso = modo === 'usando' && !calibrador.activo;
+  dibujarPunto(enUso ? mirada : null);
 
   // "No veo la cara": aparece al segundo sin cara y se va al medio segundo con cara.
-  const sinCara = !conMouse && estado.modelo !== null && !cara && !estado.pausado && !calibrador.activo;
+  const sinCara = enUso && !conMouse && estado.modelo !== null && !cara && !estado.pausado;
   const avisoCara = demoraCara.actualizar(sinCara, ahora);
-  const textoEstado = estado.pausado ? TEXTOS.enPausa : avisoCara ? TEXTOS.noVeoLaCara : '';
-  mostrarAviso(calibrador.activo ? '' : textoEstado);
+  const textoEstado = !enUso ? '' : estado.pausado ? TEXTOS.enPausa : avisoCara ? TEXTOS.noVeoLaCara : '';
+  mostrarAviso(enUso && estado.pausado ? TEXTOS.enPausaTeclas : textoEstado);
   tablero.encabezado({ estado: textoEstado });
 
   aplicar(vencer(nav, ahora), ahora);
 
-  if (!estado.pausado && !calibrador.activo) {
+  if (enUso && !estado.pausado) {
     // Sin mirada, o con los ojos cerrados, no carga nada: nunca se elige así.
     let bajo: number | null = null;
     if (mirada && (conMouse || !estado.ojosCerrados)) {
@@ -399,4 +461,7 @@ function ciclo(ahora: number): void {
 
   requestAnimationFrame(ciclo);
 }
+
+ponerModo('preparando');
+dibujar();
 requestAnimationFrame(ciclo);

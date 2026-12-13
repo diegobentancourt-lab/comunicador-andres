@@ -150,8 +150,10 @@ export const TEXTOS = {
   descanso: 'Descansando. Mirá «Seguir» un rato para volver.',
   noVeoLaCara: 'No veo la cara',
   enPausa: 'En pausa',
+  /** El aviso del centro en la pausa, con las teclas para el cuidador. */
+  enPausaTeclas: 'En pausa — P: preparación · Espacio: seguir',
   dijo: 'Dijo:',
-  // Fase 3: sinPantallaCompleta: 'Sin pantalla completa: la mirada puede fallar',
+  sinPantallaCompleta: 'Sin pantalla completa: la mirada puede fallar',
   // Fase 5: ayudaSonido: 'También podés hacer un sonido para decir que sí.',
 } as const;
 
