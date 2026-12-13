@@ -5,54 +5,183 @@
     font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
     background: #f4f1ea; color: #222; overflow: hidden;
   }
-  #panel {
-    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
-    padding: 10px 14px; background: #e8e3d8; border-bottom: 1px solid #cfc8b8;
-    font-size: 15px;
+  /* Modos (clase en body): preparando, usando, calibrando.
+     En uso no hay cursor, salvo con el mouse (y sobre el aviso de pantalla completa, para el cuidador). */
+  body.usando:not(.con-mouse), body.calibrando { cursor: none; }
+
+  /* Preparación (para el cuidador): arriba de todo, ocupa toda la pantalla y tiene scroll. */
+  #preparacion {
+    position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 40;
+    overflow-y: auto; padding: 18px 24px 32px;
+    background: #f4f1ea; font-size: 16px; line-height: 1.35;
   }
-  #panel button, #panel select {
-    font-size: 15px; padding: 7px 12px; border-radius: 8px;
+  body.usando #preparacion, body.calibrando #preparacion { display: none; }
+  #preparacion h1 { max-width: 1180px; margin: 0 auto 14px; font-size: 24px; }
+  #preparacion h2 { margin: 0 0 10px; font-size: 19px; }
+  #preparacion .columnas {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px;
+    max-width: 1180px; margin: 0 auto;
+  }
+  @media (max-width: 900px) { #preparacion .columnas { grid-template-columns: minmax(0, 1fr); } }
+  #preparacion section {
+    margin-bottom: 16px; padding: 14px 18px;
+    background: #fffdf8; border: 1px solid #ddd6c7; border-radius: 14px;
+  }
+  #preparacion button, #preparacion select {
+    font-size: 16px; padding: 7px 12px; border-radius: 8px;
     border: 1px solid #a89f8c; background: #fff; color: #222; cursor: pointer;
   }
-  #panel button:disabled { opacity: 0.5; cursor: default; }
-  #panel label { display: flex; align-items: center; gap: 6px; }
-  #diag {
-    display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 6px 14px;
-    font-size: 13px; color: #555; background: #efebe2; border-bottom: 1px solid #ddd6c7;
+  #preparacion button:disabled { opacity: 0.5; cursor: default; }
+  #preparacion .botones { display: flex; flex-wrap: wrap; gap: 10px; }
+  #preparacion .fila { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0; }
+  #preparacion .fila > span, #preparacion .fila > label { flex: 1 1 170px; }
+  #preparacion .fila input[type="range"] { flex: 0 1 160px; min-width: 110px; }
+  #preparacion .fila b { min-width: 3.5em; }
+  #preparacion #sVoz { min-width: 12em; max-width: 100%; }
+  #preparacion .fila input[type="text"] {
+    flex: 1 1 200px; min-width: 0; font-size: 16px; padding: 7px 10px;
+    border-radius: 8px; border: 1px solid #a89f8c; background: #fff; color: #222;
   }
+  #preparacion .fila input[type="text"]:disabled { opacity: 0.5; }
+  #preparacion #sEdBoton { min-width: 12em; max-width: 100%; }
+  #preparacion .opcion { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+  #preparacion .opcion input { width: 18px; height: 18px; margin: 0; flex: 0 0 auto; }
+  #preparacion .estado { margin: 10px 0 0; color: #3d4752; }
+  #preparacion .estado:empty { display: none; }
+  #preparacion .estado.malo, #preparacion .bad { color: #9a2b1f; }
+  #preparacion .teclas { margin: 12px 0 0; color: #555; }
+  #preparacion #bEmpezar {
+    font-size: 22px; font-weight: 700; padding: 12px 40px;
+    background: #3f6487; border-color: #3f6487; color: #fff;
+  }
+  /* Vista previa de la cámara (espejada) con un óvalo fijo de guía para ubicar la cara. */
+  #vistaPrevia {
+    position: relative; width: 100%; max-width: 400px; aspect-ratio: 4 / 3; margin-top: 12px;
+    overflow: hidden; background: #2b3138; border-radius: 10px;
+  }
+  #vistaPrevia .ovalo {
+    position: absolute; left: 50%; top: 45%; width: 34%; height: 60%; transform: translate(-50%, -50%);
+    border: 3px solid rgba(255, 255, 255, 0.8); border-radius: 50%; pointer-events: none;
+  }
+  #diag span { display: block; margin: 3px 0; color: #555; }
   #diag b { color: #222; font-weight: 600; }
-  #diag .bad { color: #9a2b1f; }
-  #board {
-    position: absolute; left: 0; right: 0; bottom: 0;
-    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+
+  /* Uso: encabezado fino y el tablero de 3×3. Opaco: tapa el video cuando está oculto. */
+  #uso {
+    position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 10;
+    display: flex; flex-direction: column; background: #f4f1ea;
+  }
+  #encabezado {
+    flex: 0 0 auto; height: clamp(48px, 7vh, 72px);
+    display: flex; align-items: center; gap: 24px; padding: 0 24px;
+    font-size: clamp(18px, 3.2vh, 28px); white-space: nowrap; overflow: hidden;
+    background: #efebe2; border-bottom: 1px solid #ddd6c7;
+  }
+  #hTitulo { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+  #hUltima { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; color: #3d4752; }
+  #hEstado { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #9a2b1f; font-weight: 600; }
+  /* Sin pantalla completa (solo en uso): aviso y botón para el cuidador, con el mouse. No es objetivo de mirada. */
+  #hPantalla {
+    display: none; flex: 0 0 auto; align-items: center; gap: 12px;
+    font-size: 0.75em; color: #7a4b12; cursor: default;
+  }
+  body.usando.sin-pantalla-completa #hPantalla { display: flex; }
+  #hPantalla button {
+    font: inherit; padding: 4px 14px; border-radius: 8px; cursor: pointer;
+    border: 1px solid #a89f8c; background: #fff; color: #222;
+  }
+  #tablero {
+    flex: 1 1 0; min-height: 0;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: 20px; padding: 20px;
+    font-size: 32px; /* se ajusta al tamaño de la celda desde ui/tablero.ts */
   }
-  .op {
+  .objetivo {
     position: relative; display: flex; align-items: center; justify-content: center;
-    text-align: center; padding: 12px;
-    font-size: clamp(24px, 3.6vw, 48px); font-weight: 600; line-height: 1.15;
+    min-width: 0; min-height: 0; padding: 8px 12px 16px;
+    text-align: center; font-weight: 600; line-height: 1.12;
     background: #fffdf8; border: 3px solid #b9b09c; border-radius: 22px; color: #222;
-    user-select: none; overflow: hidden;
+    -webkit-user-select: none; user-select: none; overflow: hidden;
   }
-  .op.si { background: #eaf3e6; border-color: #8fae84; }
-  .op.no { background: #f6e9e6; border-color: #c19a92; }
-  .op.urg { background: #fbf1dc; border-color: #c9a75b; }
-  .op .bar {
-    position: absolute; left: 0; bottom: 0; height: 14px; width: 0;
-    background: #5d7f9e;
+  .objetivo .contenido {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; max-width: 100%;
   }
-  .op.mirando { border-color: #5d7f9e; border-width: 6px; }
-  .op.elegido { background: #d9e6f2; border-color: #3f6487; border-width: 6px; }
+  .objetivo .etiqueta { max-width: 100%; overflow-wrap: break-word; }
+  .objetivo.alta .etiqueta { font-size: 1.4em; }
+  /* Pictograma arriba de la etiqueta: un emoji de 1,3 veces la letra. */
+  .objetivo .picto {
+    display: block; flex: 0 0 auto; margin-bottom: 0.12em;
+    font-size: 1.3em; line-height: 1; font-weight: 400;
+    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  }
+  /* La figura del cuerpo es angosta: va más alta que un emoji (2,2 veces la letra) para verse
+     del mismo tamaño. ui/tablero.ts le deja lugar al calcular la letra. */
+  .objetivo svg.picto.cuerpo { font-size: 1em; width: 1.8333em; height: 2.2em; margin-bottom: 0.15em; }
+  /* Flechas de Volver y Seguir: gruesas, gris oscuro, del tamaño de un emoji. */
+  .objetivo svg.picto.flechita { font-size: 1em; width: 1.7em; height: 1.3em; margin-bottom: 0.15em; color: #4a5560; }
+  .objetivo.alta .picto { font-size: 3em; }
+  /* Abre otra pantalla: flecha apagada al borde derecho; el contenido queda centrado. */
+  .objetivo.con-flecha { padding-left: 1.3em; padding-right: 1.3em; }
+  .objetivo .flecha {
+    position: absolute; right: 0.35em; top: 50%; transform: translateY(-50%);
+    font-size: 1em; line-height: 1; font-weight: 600; color: #8a929b;
+  }
+  .objetivo.si { background: #eaf3e6; border-color: #8fae84; }
+  .objetivo.no { background: #f6e9e6; border-color: #c19a92; }
+  .objetivo.urgente { background: #fbf1dc; border-color: #c9a75b; }
+  .objetivo.categoria { background: #e9eef3; border-color: #a7b4c2; }
+  .objetivo.volver { background: #ecebe8; border-color: #b3b0a8; color: #333; }
+  .objetivo .bar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 14px;
+    background: #5d7f9e; transform: scaleX(0); transform-origin: left center;
+  }
+  .objetivo.mirando { border-color: #5d7f9e; border-width: 6px; }
+  .objetivo.elegido { background: #d9e6f2; border-color: #3f6487; border-width: 6px; }
+  /* Confirmación: la frase al medio, grande; no se elige. */
+  #tablero .texto {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 0; min-height: 0; padding: 12px; overflow: hidden; text-align: center;
+  }
+  #tablero .texto .principal { font-size: 1.25em; font-weight: 700; line-height: 1.15; overflow-wrap: break-word; }
+  #tablero .texto .ayuda { margin-top: 0.6em; font-size: 0.7em; color: #555; }
+
+  /* Descanso: tonos apagados, fondo oscuro y texto claro (contraste ≥ 7:1). */
+  body.descanso, body.descanso #uso { background: #2b3138; }
+  body.descanso #encabezado { background: #333a42; border-bottom-color: #46505b; color: #e6e9ec; }
+  body.descanso #hUltima { color: #c9d0d7; }
+  body.descanso #hEstado { color: #f5cdc6; }
+  body.descanso .objetivo { background: #3b4651; border-color: #5b6875; color: #e8eaed; }
+  body.descanso .objetivo.si { background: #36453a; border-color: #5f7a62; }
+  body.descanso .objetivo.no { background: #4a3b3b; border-color: #87635e; }
+  body.descanso .objetivo.urgente { background: #4a4232; border-color: #8f7a4a; }
+  body.descanso .objetivo.volver { background: #3d4652; border-color: #7d8fa3; }
+  body.descanso .objetivo.mirando { border-color: #9fb6cc; }
+  body.descanso .objetivo.elegido { background: #3a4858; border-color: #9fb6cc; }
+  body.descanso .objetivo .bar { background: #7f97ad; }
+  body.descanso .objetivo .picto { opacity: 0.55; filter: grayscale(0.6); }
+  body.descanso .objetivo .picto.flechita { color: #c9d0d7; }
+  body.descanso .objetivo .flecha { color: #8a96a3; }
+  body.descanso #aviso { background: #3b4651; border-color: #5b6875; color: #e8eaed; }
+  body.descanso #hPantalla { color: #e6d3b3; }
+  body.descanso #hPantalla button { background: #3b4651; border-color: #5b6875; color: #e8eaed; }
+
   #punto {
     position: fixed; width: 34px; height: 34px; margin: -17px 0 0 -17px;
     border-radius: 50%; border: 3px solid #3f6487; background: rgba(93,127,158,0.25);
     pointer-events: none; display: none; z-index: 20;
   }
-  #video {
-    position: fixed; right: 12px; bottom: 12px; width: 160px; z-index: 15;
-    transform: scaleX(-1); border-radius: 8px; border: 1px solid #a89f8c; background: #000;
-    display: none;
+  /* El video nunca va con display:none (Safari puede dejar de dar cuadros). En Preparación está en
+     la vista previa; en uso y al calibrar, afuera (ui/preparacion.ts lo mueve): oculto queda detrás
+     del tablero, que es opaco, y con "Mostrar la cámara" va arriba, en una esquina. */
+  #video { transform: scaleX(-1); background: #000; }
+  #vistaPrevia #video {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; background: transparent;
   }
+  body > #video {
+    position: fixed; right: 12px; bottom: 12px; width: 160px; z-index: 5;
+    border-radius: 8px; border: 1px solid #a89f8c;
+  }
+  body > #video.visible { z-index: 15; }
   #aviso {
     position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%);
     background: #fffdf8; border: 2px solid #b9b09c; border-radius: 16px;
@@ -61,15 +190,29 @@
   #calib {
     position: fixed; inset: 0; background: #f4f1ea; z-index: 30; display: none;
   }
+  /* Diana quieta: círculo de 70 px con cruz y punto central. Se ve también sobre el tablero. */
   #calib .blanco {
-    position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px;
-    border-radius: 50%; background: #3f6487; border: 8px solid #c9d7e4;
+    position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px;
+    border-radius: 50%; background: #fffdf8; border: 6px solid #1f3b57;
   }
+  #calib .blanco i { position: absolute; background: #1f3b57; }
+  #calib .blanco .cruz-h { left: 4px; right: 4px; top: 50%; height: 2px; margin-top: -1px; }
+  #calib .blanco .cruz-v { top: 4px; bottom: 4px; left: 50%; width: 2px; margin-left: -1px; }
+  #calib .blanco .centro { left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; }
   #calib .texto {
     position: absolute; left: 0; right: 0; top: 50%; margin-top: 70px;
     text-align: center; font-size: 22px; color: #555;
   }
-  /* Controles ocultos (tecla H): el tablero usa todo el alto. */
-  body.sin-controles #panel, body.sin-controles #diag { display: none; }
   #calib.transparente { background: transparent; }
-  #log { font-size: 13px; color: #555; }
+  #calib.transparente .texto { top: 12px; margin-top: 0; }
+  /* Para el cuidador: chico y gris, como #hPantalla. */
+  #hCuidador { flex: 0 1 auto; min-width: 0; font-size: 0.6em; color: #6b7280; }
+  #hCuidador:empty { display: none; }
+  /* Mapa de precisión: 3×3 con colores apagados. */
+  #mapaPrecision { border-collapse: collapse; margin-top: 10px; }
+  #mapaPrecision td { width: 70px; padding: 6px; text-align: center; border: 1px solid #ddd6c7; }
+  #mapaPrecision td.bien { background: #e3eee1; }
+  #mapaPrecision td.justo { background: #f3ecd6; }
+  #mapaPrecision td.mal { background: #f2dcd8; }
+  #mapaPrecision:empty { display: none; }
+  #tDiag { width: 100%; height: 160px; margin-top: 8px; font: 12px/1.3 monospace; }
