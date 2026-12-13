@@ -3,8 +3,10 @@
 // sumando un desplazamiento a lo predicho, en dos partes:
 // - base: la mide "Recentrar", mirando un punto conocido un momento;
 // - auto: se aprende de a poco de las selecciones (ajuste apagado por defecto)
-//   y se deshace si la selección fue un error ("No, me equivoqué").
+//   y se deshace si la selección fue un error ("No, me equivoqué" en 5 s o menos).
 // Se usan medianas, que aguantan las miradas que se escapan y los cuadros malos.
+// Además, si las últimas selecciones quedaron corridas, se le sugiere al
+// cuidador recentrar (SugerenciaRecentrar).
 
 import type { Punto } from './calibracion';
 
@@ -63,21 +65,27 @@ export interface OpcionesDeriva {
   maxFraccion?: number;
   /** Dispersión máxima para aprender, como fracción del lado menor de la celda. */
   maxDispersionFraccion?: number;
+  /** Hasta cuánto después de aprender se puede deshacer (ms). */
+  plazoDeshacerMs?: number;
 }
 
 export class CorreccionDeriva {
   private readonly alfa: number;
   private readonly maxFraccion: number;
   private readonly maxDispersionFraccion: number;
+  private readonly plazoDeshacerMs: number;
   private desplazamientoBase: Punto = { x: 0, y: 0 };
   private desplazamientoAuto: Punto = { x: 0, y: 0 };
-  /** Lo automático antes del último aprender, para poder deshacerlo. */
-  private autoAnterior: Punto | null = null;
+  /** Lo automático antes del último aprender, y cuándo se aprendió, para poder deshacerlo. */
+  private anterior: { auto: Punto; ms: number } | null = null;
 
-  constructor({ alfa = 0.2, maxFraccion = 0.3, maxDispersionFraccion = DISPERSION_MAXIMA }: OpcionesDeriva = {}) {
+  constructor({
+    alfa = 0.1, maxFraccion = 0.3, maxDispersionFraccion = DISPERSION_MAXIMA, plazoDeshacerMs = 5000,
+  }: OpcionesDeriva = {}) {
     this.alfa = alfa;
     this.maxFraccion = maxFraccion;
     this.maxDispersionFraccion = maxDispersionFraccion;
+    this.plazoDeshacerMs = plazoDeshacerMs;
   }
 
   /** Desplazamiento medido al recentrar (px). */
@@ -102,26 +110,26 @@ export class CorreccionDeriva {
   fijarBase(desplazamiento: Punto): void {
     this.desplazamientoBase = { x: desplazamiento.x, y: desplazamiento.y };
     this.desplazamientoAuto = { x: 0, y: 0 };
-    this.autoAnterior = null;
+    this.anterior = null;
   }
 
   /**
-   * Aprende de una selección. `muestras` son los puntos sin corregir de los
-   * últimos 600 ms y `centro` el de la celda elegida. Mueve lo automático una
-   * fracción `alfa` del error que queda, con un tope por eje. Devuelve false, sin
-   * cambiar nada, con menos de 5 muestras o con la mirada dispersa.
+   * Aprende de una selección hecha en `ahora`. `muestras` son los puntos sin
+   * corregir de los últimos 600 ms y `centro` el de la celda elegida. Mueve lo
+   * automático una fracción `alfa` del error que queda, con un tope por eje.
+   * Devuelve false, sin cambiar nada, con menos de 5 muestras o con la mirada dispersa.
    */
-  aprender(muestras: readonly Punto[], centro: Punto, celda: { ancho: number; alto: number }): boolean {
+  aprender(muestras: readonly Punto[], centro: Punto, celda: { ancho: number; alto: number }, ahora: number): boolean {
     // Si esta selección no enseña nada, "deshacer" no tiene que tocar lo que
     // se aprendió de una selección anterior.
-    this.autoAnterior = null;
+    this.anterior = null;
     const m = medianaPuntos(muestras);
     if (!m || muestras.length < MUESTRAS_APRENDER) return false;
     const maxDispersion = this.maxDispersionFraccion * Math.min(celda.ancho, celda.alto);
     if (!(dispersion(muestras) < maxDispersion)) return false;
     const corregido = this.aplicar(m);
     const auto = this.desplazamientoAuto;
-    this.autoAnterior = { ...auto };
+    this.anterior = { auto: { ...auto }, ms: ahora };
     this.desplazamientoAuto = {
       x: acotar(auto.x + this.alfa * (centro.x - corregido.x), this.maxFraccion * celda.ancho),
       y: acotar(auto.y + this.alfa * (centro.y - corregido.y), this.maxFraccion * celda.alto),
@@ -129,17 +137,64 @@ export class CorreccionDeriva {
     return true;
   }
 
-  /** Vuelve lo automático a como estaba antes del último aprender (una sola vez). */
-  deshacer(): void {
-    if (!this.autoAnterior) return;
-    this.desplazamientoAuto = this.autoAnterior;
-    this.autoAnterior = null;
+  /**
+   * Vuelve lo automático a como estaba antes del último aprender, una sola vez y
+   * solo si fue hace `plazoDeshacerMs` (5 s) o menos. Devuelve si deshizo algo.
+   */
+  deshacer(ahora: number): boolean {
+    const anterior = this.anterior;
+    if (!anterior || ahora - anterior.ms > this.plazoDeshacerMs) return false;
+    this.desplazamientoAuto = anterior.auto;
+    this.anterior = null;
+    return true;
   }
 
   /** Olvida la base y lo automático. */
   reiniciar(): void {
     this.desplazamientoBase = { x: 0, y: 0 };
     this.desplazamientoAuto = { x: 0, y: 0 };
-    this.autoAnterior = null;
+    this.anterior = null;
+  }
+}
+
+/** Error de una selección en fracciones de celda: máx(|dx|/ancho, |dy|/alto). */
+export function errorSeleccion(mediana: Punto, centro: Punto, celda: { ancho: number; alto: number }): number {
+  return Math.max(Math.abs(mediana.x - centro.x) / celda.ancho, Math.abs(mediana.y - centro.y) / celda.alto);
+}
+
+/**
+ * Sugerir recentrar, solo para el cuidador: se prende cuando la mediana del
+ * error de las últimas 3 selecciones (en fracciones de celda) pasa 0,25.
+ * Nunca cambia nada solo; se apaga al recentrar o calibrar (reiniciar).
+ */
+export class SugerenciaRecentrar {
+  private readonly ultimas: number;
+  private readonly umbral: number;
+  private errores: number[] = [];
+
+  constructor({ ultimas = 3, umbral = 0.25 }: { ultimas?: number; umbral?: number } = {}) {
+    this.ultimas = ultimas;
+    this.umbral = umbral;
+  }
+
+  /** Suma el error de una selección; se queda solo con los últimos. Un error sin número no cuenta. */
+  agregar(error: number): void {
+    if (!Number.isFinite(error)) return;
+    this.errores.push(error);
+    while (this.errores.length > this.ultimas) this.errores.shift();
+  }
+
+  reiniciar(): void {
+    this.errores = [];
+  }
+
+  /** Mediana del error de las últimas selecciones; null hasta tenerlas todas. */
+  get medianaUltimas(): number | null {
+    return this.errores.length < this.ultimas ? null : mediana(this.errores);
+  }
+
+  get sugerir(): boolean {
+    const m = this.medianaUltimas;
+    return m !== null && m > this.umbral;
   }
 }
